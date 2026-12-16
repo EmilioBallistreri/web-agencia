@@ -228,8 +228,120 @@ document.addEventListener('DOMContentLoaded', () => {
     formStatusMsg.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
-  // 7. Subtle Reveal Animation on Scroll using IntersectionObserver
-  const revealElements = document.querySelectorAll('.service-card, .methodology-card, .client-logo-card, .testimonial-card');
+  // 7. Interactive Device Showcase (Laptop + Smartphone synced live preview)
+  const deviceShowcase = document.getElementById('deviceShowcase');
+  if (deviceShowcase) {
+    const modeBtns = deviceShowcase.querySelectorAll('.showcase-mode-btn');
+    const laptopSlides = deviceShowcase.querySelectorAll('.laptop-slide');
+    const phoneSlides = deviceShowcase.querySelectorAll('.phone-slide');
+    const progressFill = document.getElementById('showcaseProgressFill');
+    const toastTitle = document.getElementById('toastTitle');
+    const toastMeta = document.getElementById('toastMeta');
+    const toastStatus = document.getElementById('toastStatus');
+
+    const toastContent = [
+      {
+        title: 'Gabriel Rojas',
+        meta: 'Jueves 16 de diciembre · 12:30 a 13:30',
+        status: 'Turno Reservado'
+      },
+      {
+        title: 'Nueva Reseña 5 ★',
+        meta: 'Perfil Google Maps · Display Activo',
+        status: 'Reputación Verificada'
+      },
+      {
+        title: 'Web + Instagram',
+        meta: 'Diseño customizado · Actualización Mensual',
+        status: 'Presencia Optimizada'
+      }
+    ];
+
+    const SLIDE_DURATION = 5500;
+    let currentSlide = 0;
+    let autoPlayTimer = null;
+    let isHovered = false;
+
+    const restartProgressBar = () => {
+      if (!progressFill) return;
+      progressFill.style.transition = 'none';
+      progressFill.style.width = '0%';
+      // Force reflow so transition restarts cleanly
+      void progressFill.offsetWidth;
+      if (!isHovered) {
+        progressFill.style.transition = `width ${SLIDE_DURATION}ms linear`;
+        progressFill.style.width = '100%';
+      }
+    };
+
+    const setActiveSlide = (index) => {
+      currentSlide = index % modeBtns.length;
+
+      modeBtns.forEach((btn, i) => {
+        const isActive = i === currentSlide;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      });
+
+      laptopSlides.forEach((slide, i) => {
+        slide.classList.toggle('active', i === currentSlide);
+      });
+
+      phoneSlides.forEach((slide, i) => {
+        slide.classList.toggle('active', i === currentSlide);
+      });
+
+      const info = toastContent[currentSlide];
+      if (info && toastTitle && toastMeta && toastStatus) {
+        toastTitle.textContent = info.title;
+        toastMeta.textContent = info.meta;
+        toastStatus.textContent = info.status;
+      }
+
+      restartProgressBar();
+    };
+
+    const startAutoPlay = () => {
+      clearInterval(autoPlayTimer);
+      restartProgressBar();
+      autoPlayTimer = setInterval(() => {
+        if (!isHovered) {
+          setActiveSlide(currentSlide + 1);
+        }
+      }, SLIDE_DURATION);
+    };
+
+    modeBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.getAttribute('data-demo-slide'), 10);
+        if (!Number.isNaN(idx)) {
+          setActiveSlide(idx);
+          startAutoPlay();
+        }
+      });
+    });
+
+    deviceShowcase.addEventListener('mouseenter', () => {
+      isHovered = true;
+      clearInterval(autoPlayTimer);
+      if (progressFill) {
+        const computedWidth = window.getComputedStyle(progressFill).width;
+        progressFill.style.transition = 'none';
+        progressFill.style.width = computedWidth;
+      }
+    });
+
+    deviceShowcase.addEventListener('mouseleave', () => {
+      isHovered = false;
+      startAutoPlay();
+    });
+
+    setActiveSlide(0);
+    startAutoPlay();
+  }
+
+  // 8. Subtle Reveal Animation on Scroll using IntersectionObserver
+  const revealElements = document.querySelectorAll('.service-card, .plan-vertical-card, .turnero-journey-card, .methodology-card, .client-logo-card, .testimonial-card');
 
   if ('IntersectionObserver' in window) {
     const observer = new IntersectionObserver((entries) => {
