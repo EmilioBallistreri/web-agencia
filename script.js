@@ -340,8 +340,246 @@ document.addEventListener('DOMContentLoaded', () => {
     startAutoPlay();
   }
 
-  // 8. Subtle Reveal Animation on Scroll using IntersectionObserver
-  const revealElements = document.querySelectorAll('.service-card, .plan-vertical-card, .turnero-journey-card, .methodology-card, .client-logo-card, .testimonial-card');
+  // 8. Rubros Filter Tabs on Presencia Local Landing Page
+  const rubroTabBtns = document.querySelectorAll('[data-rubro-tab]');
+  const rubroGroups = document.querySelectorAll('[data-rubro-group]');
+
+  if (rubroTabBtns.length && rubroGroups.length) {
+    rubroTabBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const selected = btn.getAttribute('data-rubro-tab');
+        rubroTabBtns.forEach(b => {
+          const active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+
+        rubroGroups.forEach(group => {
+          const groupKey = group.getAttribute('data-rubro-group');
+          const show = selected === 'all' || groupKey === selected;
+          group.classList.toggle('is-hidden', !show);
+        });
+      });
+    });
+  }
+
+  // 9. FAQ Accordion (Desplegable)
+  const faqItems = document.querySelectorAll('#faqAccordion .faq-item');
+  if (faqItems.length) {
+    faqItems.forEach(item => {
+      const trigger = item.querySelector('.faq-trigger');
+      const panel = item.querySelector('.faq-panel');
+      if (!trigger || !panel) return;
+
+      trigger.addEventListener('click', () => {
+        const isOpen = item.classList.contains('open');
+
+        // Close others for a clean accordion feel
+        faqItems.forEach(other => {
+          if (other !== item) {
+            other.classList.remove('open');
+            const otherBtn = other.querySelector('.faq-trigger');
+            const otherPanel = other.querySelector('.faq-panel');
+            if (otherBtn) otherBtn.setAttribute('aria-expanded', 'false');
+            if (otherPanel) otherPanel.style.maxHeight = null;
+          }
+        });
+
+        item.classList.toggle('open', !isOpen);
+        trigger.setAttribute('aria-expanded', !isOpen ? 'true' : 'false');
+        panel.style.maxHeight = !isOpen ? `${panel.scrollHeight}px` : null;
+      });
+    });
+  }
+
+  // 10. Interactive Agency Call Booking Agenda Modal
+  const agendaModal = document.getElementById('agendaModal');
+  const openAgendaBtns = document.querySelectorAll('[data-open-agenda]');
+  const closeAgendaBtn = document.getElementById('closeAgendaModal');
+  const agendaDaysGrid = document.getElementById('agendaDaysGrid');
+  const agendaTimesGrid = document.getElementById('agendaTimesGrid');
+  const agencyAgendaForm = document.getElementById('agencyAgendaForm');
+  const confirmAgendaEmailBtn = document.getElementById('confirmAgendaEmailBtn');
+  const agendaStatusMsg = document.getElementById('agendaStatusMsg');
+
+  if (agendaModal && agendaDaysGrid) {
+    let selectedDay = '';
+    let selectedTime = '11:30';
+
+    // Populate next 6 weekdays (Mon-Fri) in Spanish
+    const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+    const monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+    const days = [];
+    const cursor = new Date();
+    cursor.setDate(cursor.getDate() + 1);
+
+    while (days.length < 6) {
+      const dow = cursor.getDay();
+      if (dow !== 0 && dow !== 6) {
+        const label = `${dayNames[dow]} ${cursor.getDate()} ${monthNames[cursor.getMonth()]}`;
+        days.push(label);
+      }
+      cursor.setDate(cursor.getDate() + 1);
+    }
+
+    agendaDaysGrid.innerHTML = '';
+    days.forEach((dayLabel, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `agenda-slot-btn${idx === 0 ? ' active' : ''}`;
+      btn.textContent = dayLabel;
+      btn.setAttribute('data-day', dayLabel);
+      if (idx === 0) selectedDay = dayLabel;
+
+      btn.addEventListener('click', () => {
+        agendaDaysGrid.querySelectorAll('.agenda-slot-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        selectedDay = dayLabel;
+      });
+
+      agendaDaysGrid.appendChild(btn);
+    });
+
+    if (agendaTimesGrid) {
+      agendaTimesGrid.querySelectorAll('.agenda-slot-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          agendaTimesGrid.querySelectorAll('.agenda-slot-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          selectedTime = btn.getAttribute('data-time') || '11:30';
+        });
+      });
+    }
+
+    const openAgendaModal = () => {
+      agendaModal.classList.add('open');
+      agendaModal.setAttribute('aria-hidden', 'false');
+      document.body.classList.add('nav-open');
+    };
+
+    const closeAgendaModal = () => {
+      agendaModal.classList.remove('open');
+      agendaModal.setAttribute('aria-hidden', 'true');
+      document.body.classList.remove('nav-open');
+    };
+
+    openAgendaBtns.forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        openAgendaModal();
+      });
+    });
+
+    if (closeAgendaBtn) {
+      closeAgendaBtn.addEventListener('click', closeAgendaModal);
+    }
+
+    agendaModal.addEventListener('click', (e) => {
+      if (e.target === agendaModal) closeAgendaModal();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && agendaModal.classList.contains('open')) {
+        closeAgendaModal();
+      }
+    });
+
+    const showAgendaStatus = (msg, type) => {
+      if (!agendaStatusMsg) return;
+      agendaStatusMsg.textContent = msg;
+      agendaStatusMsg.className = `form-status ${type}`;
+    };
+
+    const collectAgendaData = () => {
+      const name = document.getElementById('agendaName')?.value.trim();
+      const business = document.getElementById('agendaBusiness')?.value.trim();
+      const phone = document.getElementById('agendaPhone')?.value.trim();
+      const email = document.getElementById('agendaEmail')?.value.trim();
+      const google = document.getElementById('agendaGoogle')?.value.trim() || 'No informado';
+      const instagram = document.getElementById('agendaInstagram')?.value.trim() || 'No informado';
+
+      if (!name || !business || !phone || !email) {
+        showAgendaStatus('Por favor completá tu nombre, negocio, WhatsApp y email para reservar.', 'error');
+        return null;
+      }
+
+      const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailPattern.test(email)) {
+        showAgendaStatus('Por favor ingresá un email válido.', 'error');
+        return null;
+      }
+
+      return { name, business, phone, email, google, instagram, day: selectedDay, time: selectedTime };
+    };
+
+    if (agencyAgendaForm) {
+      agencyAgendaForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const data = collectAgendaData();
+        if (!data) return;
+
+        const text = `*Solicitud de Llamada de Demo (20 min) - Presencia Local*\n` +
+                     `📅 *Día:* ${data.day}\n` +
+                     `⏰ *Horario:* ${data.time} hs\n` +
+                     `👤 *Nombre:* ${data.name}\n` +
+                     `🏢 *Negocio:* ${data.business}\n` +
+                     `📱 *WhatsApp:* ${data.phone}\n` +
+                     `📧 *Email:* ${data.email}\n` +
+                     `📍 *Ficha Google:* ${data.google}\n` +
+                     `📸 *Instagram:* ${data.instagram}`;
+
+        const waUrl = `https://wa.me/${AGENCY_WHATSAPP_PHONE}?text=${encodeURIComponent(text)}`;
+        window.open(waUrl, '_blank', 'noopener,noreferrer');
+        showAgendaStatus(`¡Listo! Abrimos WhatsApp para confirmar tu llamada el ${data.day} a las ${data.time} hs.`, 'success');
+      });
+    }
+
+    if (confirmAgendaEmailBtn) {
+      confirmAgendaEmailBtn.addEventListener('click', async () => {
+        const data = collectAgendaData();
+        if (!data) return;
+
+        const originalHtml = confirmAgendaEmailBtn.innerHTML;
+        confirmAgendaEmailBtn.disabled = true;
+        confirmAgendaEmailBtn.innerHTML = '<span>Reservando...</span>';
+
+        try {
+          const formData = new FormData();
+          formData.append('name', data.name);
+          formData.append('company', data.business);
+          formData.append('email', data.email);
+          formData.append('phone', data.phone);
+          formData.append('service', 'Llamada de Demo - Presencia Local con Google');
+          formData.append(
+            'message',
+            `Reserva de llamada (20 min)\nDía: ${data.day} a las ${data.time} hs\nFicha Google: ${data.google}\nInstagram: ${data.instagram}`
+          );
+
+          const response = await fetch('enviar.php', {
+            method: 'POST',
+            body: formData
+          });
+          const result = await response.json();
+
+          if (response.ok && result.success) {
+            showAgendaStatus(`¡Llamada solicitada para el ${data.day} a las ${data.time} hs! Te confirmamos a la brevedad.`, 'success');
+            agencyAgendaForm?.reset();
+          } else {
+            showAgendaStatus(result.message || 'No pudimos enviar el correo ahora. Podés confirmar por WhatsApp.', 'error');
+          }
+        } catch (err) {
+          showAgendaStatus('Para enviar reservas por email el sitio debe correr en el servidor PHP. Podés confirmar ahora mismo por WhatsApp.', 'error');
+        } finally {
+          confirmAgendaEmailBtn.disabled = false;
+          confirmAgendaEmailBtn.innerHTML = originalHtml;
+        }
+      });
+    }
+  }
+
+  // 11. Subtle Reveal Animation on Scroll using IntersectionObserver
+  const revealElements = document.querySelectorAll(
+    '.service-card, .plan-vertical-card, .turnero-journey-card, .pain-review-card, .work-step-card, .fit-card, .methodology-card, .client-logo-card, .testimonial-card'
+  );
 
   if ('IntersectionObserver' in window) {
     const observer = new IntersectionObserver((entries) => {
