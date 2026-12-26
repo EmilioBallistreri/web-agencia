@@ -23,6 +23,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // 2. Mobile Menu Toggle
   const mobileMenuBtn = document.getElementById('mobileMenuBtn');
   const navLinks = document.getElementById('navLinks');
+  let closeMobileMenu = () => {};
 
   if (mobileMenuBtn && navLinks) {
     const toggleMenu = (forceState) => {
@@ -35,6 +36,8 @@ document.addEventListener('DOMContentLoaded', () => {
       navLinks.classList.toggle('open', willOpen);
       document.body.classList.toggle('nav-open', willOpen);
     };
+
+    closeMobileMenu = () => toggleMenu(false);
 
     mobileMenuBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -63,12 +66,13 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // 3. Active Link Scroll Spy
-  const sections = document.querySelectorAll('section[id], header[id]');
+  // 3. Active Link Scroll Spy (only updates when a matching nav link exists)
+  const sections = document.querySelectorAll('section[id]');
   const navItems = document.querySelectorAll('.nav-link');
 
   const highlightNavOnScroll = () => {
-    const scrollPos = window.scrollY + 120;
+    const scrollPos = window.scrollY + 130;
+    let activeId = null;
 
     sections.forEach(sec => {
       const top = sec.offsetTop;
@@ -76,17 +80,20 @@ document.addEventListener('DOMContentLoaded', () => {
       const id = sec.getAttribute('id');
 
       if (scrollPos >= top && scrollPos < top + height) {
-        navItems.forEach(item => {
-          item.classList.remove('active');
-          if (item.getAttribute('href') === `#${id}`) {
-            item.classList.add('active');
-          }
-        });
+        const hasMatch = Array.from(navItems).some(item => item.getAttribute('href') === `#${id}`);
+        if (hasMatch) activeId = id;
       }
     });
+
+    if (activeId) {
+      navItems.forEach(item => {
+        item.classList.toggle('active', item.getAttribute('href') === `#${activeId}`);
+      });
+    }
   };
 
   window.addEventListener('scroll', highlightNavOnScroll, { passive: true });
+  highlightNavOnScroll();
 
   // 4. Services Filter Tabs
   const filterBtns = document.querySelectorAll('.service-tab-btn');
@@ -390,6 +397,16 @@ document.addEventListener('DOMContentLoaded', () => {
         panel.style.maxHeight = !isOpen ? `${panel.scrollHeight}px` : null;
       });
     });
+
+    // Keep open FAQ panel height accurate on orientation change / resize
+    window.addEventListener('resize', () => {
+      faqItems.forEach(item => {
+        if (item.classList.contains('open')) {
+          const panel = item.querySelector('.faq-panel');
+          if (panel) panel.style.maxHeight = `${panel.scrollHeight}px`;
+        }
+      });
+    });
   }
 
   // 10. Interactive Agency Call Booking Agenda Modal
@@ -451,15 +468,17 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const openAgendaModal = () => {
+      closeMobileMenu();
       agendaModal.classList.add('open');
       agendaModal.setAttribute('aria-hidden', 'false');
-      document.body.classList.add('nav-open');
+      document.body.classList.add('modal-open');
+      closeAgendaBtn?.focus();
     };
 
     const closeAgendaModal = () => {
       agendaModal.classList.remove('open');
       agendaModal.setAttribute('aria-hidden', 'true');
-      document.body.classList.remove('nav-open');
+      document.body.classList.remove('modal-open');
     };
 
     openAgendaBtns.forEach(btn => {
@@ -544,6 +563,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         try {
           const formData = new FormData();
+          formData.append('_gotcha', '');
           formData.append('name', data.name);
           formData.append('company', data.business);
           formData.append('email', data.email);
@@ -584,18 +604,15 @@ document.addEventListener('DOMContentLoaded', () => {
   if ('IntersectionObserver' in window) {
     const observer = new IntersectionObserver((entries) => {
       entries.forEach(entry => {
-        if (entry.isIntersectObserver ? entry.isIntersecting : true) {
-          entry.target.style.transition = 'opacity 0.6s ease, transform 0.6s ease';
-          entry.target.style.opacity = '1';
-          entry.target.style.transform = 'translateY(0)';
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-revealed');
           observer.unobserve(entry.target);
         }
       });
-    }, { threshold: 0.1 });
+    }, { threshold: 0.08, rootMargin: '0px 0px -24px 0px' });
 
     revealElements.forEach(el => {
-      el.style.opacity = '0';
-      el.style.transform = 'translateY(20px)';
+      el.classList.add('reveal-ready');
       observer.observe(el);
     });
   }

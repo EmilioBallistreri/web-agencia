@@ -78,6 +78,7 @@ html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
+  overflow-x: clip;
   width: 100%;
 }
 
@@ -87,14 +88,34 @@ body {
   font-family: var(--font-body);
   line-height: 1.6;
   overflow-x: hidden;
+  overflow-x: clip;
   width: 100%;
   position: relative;
   min-height: 100vh;
   -webkit-tap-highlight-color: transparent;
 }
 
-body.nav-open {
+body.nav-open,
+body.modal-open {
   overflow: hidden;
+}
+
+body.nav-open .floating-whatsapp-btn,
+body.modal-open .floating-whatsapp-btn {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Smooth Scroll Reveal (preserves CSS :hover transforms after reveal) */
+.reveal-ready {
+  opacity: 0;
+  transform: translateY(20px);
+  transition: opacity 0.55s ease, transform 0.55s ease;
+}
+
+.reveal-ready.is-revealed {
+  opacity: 1;
+  transform: none;
 }
 
 button, a, input, select, textarea {
@@ -197,8 +218,8 @@ img {
   gap: 8px;
   padding: 6px 14px;
   border-radius: var(--radius-full);
-  background: rgba(99, 102, 241, 0.1);
-  border: 1px solid rgba(99, 102, 241, 0.25);
+  background: rgba(245, 189, 2, 0.1);
+  border: 1px solid rgba(245, 189, 2, 0.28);
   color: var(--primary-light);
   font-size: 0.82rem;
   font-weight: 600;
@@ -540,8 +561,8 @@ img {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  background: rgba(99, 102, 241, 0.1);
-  border: 1px solid rgba(99, 102, 241, 0.3);
+  background: rgba(245, 189, 2, 0.1);
+  border: 1px solid rgba(245, 189, 2, 0.3);
   padding: 8px 18px;
   border-radius: var(--radius-full);
   color: var(--primary-light);
@@ -764,20 +785,20 @@ img {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px 6px;
   margin-bottom: 3px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 
 .sector-name {
   font-family: var(--font-heading);
-  font-size: 0.83rem;
+  font-size: 0.81rem;
   font-weight: 700;
   color: #ffffff;
   line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .sector-tag-pill {
@@ -968,9 +989,10 @@ img {
 
 .service-tab-btn.active {
   background: var(--accent-gradient);
-  color: #ffffff;
+  color: #07090e;
+  font-weight: 700;
   border-color: transparent;
-  box-shadow: 0 4px 16px rgba(99, 102, 241, 0.35);
+  box-shadow: 0 4px 16px var(--brand-yellow-glow);
 }
 
 /* Services Grid */
@@ -1009,7 +1031,7 @@ img {
   transform: translateY(-6px);
   border-color: var(--border-focus);
   background: var(--bg-card-hover);
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4), 0 0 25px rgba(99, 102, 241, 0.2);
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4), 0 0 25px rgba(245, 189, 2, 0.16);
 }
 
 .service-card:hover::before {
@@ -1027,8 +1049,8 @@ img {
   width: 58px;
   height: 58px;
   border-radius: var(--radius-md);
-  background: rgba(99, 102, 241, 0.1);
-  border: 1px solid rgba(99, 102, 241, 0.25);
+  background: rgba(245, 189, 2, 0.1);
+  border: 1px solid rgba(245, 189, 2, 0.25);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1038,9 +1060,9 @@ img {
 
 .service-card:hover .service-icon-box {
   background: var(--accent-gradient);
-  color: #ffffff;
+  color: #07090e;
   transform: scale(1.06);
-  box-shadow: 0 8px 20px rgba(99, 102, 241, 0.4);
+  box-shadow: 0 8px 20px var(--brand-yellow-glow);
 }
 
 .service-icon-box svg {
@@ -3469,7 +3491,7 @@ select.form-control option {
   position: fixed;
   bottom: 28px;
   right: 28px;
-  z-index: 999;
+  z-index: 900;
   width: 60px;
   height: 60px;
   border-radius: 50%;
@@ -4724,19 +4746,20 @@ select.form-control option {
   margin-bottom: 24px;
 }
 
-/* Shared Dark Stage Hero Visual (Model Slide 2 & Slide 3) */
+/* Shared Dark Stage Hero Visual (Model Slide 2 & Slide 3 — Zero-Overlap Grid) */
 .local-stage-card {
   position: relative;
   border-radius: var(--radius-xl);
   background: radial-gradient(circle at 65% 35%, #192238 0%, #070a12 75%);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  padding: 32px 24px 36px 24px;
-  min-height: 350px;
+  padding: 24px 20px;
+  min-height: 330px;
   overflow: hidden;
   box-shadow: 0 24px 55px rgba(0, 0, 0, 0.65);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
+  gap: 16px;
+  align-items: center;
 }
 
 .local-stage-ambient {
@@ -4750,9 +4773,17 @@ select.form-control option {
 
 .local-mini-laptop {
   position: relative;
-  width: 66%;
+  width: 100%;
   z-index: 2;
-  transform: perspective(900px) rotateY(6deg);
+}
+
+.local-cards-col {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
 }
 
 .lml-lid {
@@ -4850,18 +4881,13 @@ select.form-control option {
 
 /* Floating WhatsApp Automated Chat Stack */
 .local-wa-stack {
-  position: absolute;
-  top: 20px;
-  right: 18px;
-  width: 52%;
-  min-width: 210px;
-  max-width: 255px;
-  z-index: 4;
+  position: relative;
+  width: 100%;
   background: rgba(15, 22, 36, 0.95);
   border: 1px solid rgba(37, 211, 102, 0.35);
   border-radius: 14px;
   padding: 10px;
-  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(12px);
   display: flex;
   flex-direction: column;
@@ -4936,18 +4962,13 @@ select.form-control option {
 
 /* Floating 5-Star Google Review Card */
 .local-review-float {
-  position: absolute;
-  right: 18px;
-  bottom: 18px;
-  width: 54%;
-  min-width: 215px;
-  max-width: 265px;
-  z-index: 5;
+  position: relative;
+  width: 100%;
   background: rgba(18, 24, 39, 0.96);
   border: 1px solid rgba(245, 189, 2, 0.4);
   border-radius: 13px;
   padding: 11px 13px;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.72);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.6);
   backdrop-filter: blur(14px);
 }
 
@@ -5290,15 +5311,19 @@ select.form-control option {
   flex-shrink: 0;
 }
 
-/* Dual Device Visuals (Desktop + Overlapping Mobile) for Pillars 1 & 2 */
+/* Dual Device Visuals (Desktop + Mobile Side-by-Side, Zero Overlap) */
 .dual-device-frame {
   position: relative;
   background: radial-gradient(circle at 50% 35%, #162033 0%, #070a11 78%);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-xl);
-  padding: 44px 24px 30px 24px;
+  padding: 46px 18px 22px 18px;
   box-shadow: 0 24px 55px rgba(0, 0, 0, 0.55);
   overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 152px;
+  gap: 14px;
+  align-items: end;
 }
 
 .device-frame-tag {
@@ -5317,7 +5342,8 @@ select.form-control option {
 }
 
 .dd-desktop-window {
-  width: 86%;
+  width: 100%;
+  min-width: 0;
   background: #f8fafc;
   color: #0f172a;
   border-radius: 12px;
@@ -5619,18 +5645,29 @@ select.form-control option {
   font-weight: 600;
 }
 
-/* Overlapping Right-Side Mobile Preview on Pillars 1 & 2 */
+/* Side-by-Side Mobile Preview on Pillars 1 & 2 */
 .dd-mobile-frame {
-  position: absolute;
-  right: 16px;
-  bottom: 18px;
-  width: 152px;
+  position: relative;
+  width: 100%;
   background: linear-gradient(160deg, #2b3448 0%, #0f131d 100%);
   border: 2px solid #475569;
   border-radius: 20px;
   padding: 6px;
-  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.78);
+  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.72);
   z-index: 4;
+}
+
+/* Pillar 3 Turnero Stage Fine-Tuning */
+.landing-turnero-stage {
+  min-height: 396px;
+  padding: 22px 18px 66px 18px;
+}
+
+.landing-turnero-stage .mockup-floating-toast {
+  right: 12px;
+  bottom: 10px;
+  padding: 8px 11px;
+  min-width: 164px;
 }
 
 .dd-mobile-notch {
@@ -5739,15 +5776,15 @@ select.form-control option {
 
 .nfc-floating-badge {
   position: absolute;
-  left: 18px;
-  bottom: 18px;
+  top: 14px;
+  right: 14px;
   display: flex;
   align-items: center;
   gap: 10px;
   background: rgba(10, 14, 24, 0.92);
   border: 1px solid rgba(16, 185, 129, 0.45);
   backdrop-filter: blur(12px);
-  padding: 10px 14px;
+  padding: 9px 13px;
   border-radius: 12px;
   box-shadow: 0 14px 30px rgba(0, 0, 0, 0.55);
 }
@@ -6642,6 +6679,7 @@ select.form-control option {
   }
 
   .local-stage-card {
+    grid-template-columns: 1fr;
     padding: 20px 14px;
     min-height: auto;
     gap: 14px;
@@ -6649,24 +6687,11 @@ select.form-control option {
 
   .local-mini-laptop {
     width: 100%;
-    transform: none;
-  }
-
-  .local-wa-stack,
-  .local-review-float {
-    position: relative;
-    top: auto;
-    right: auto;
-    bottom: auto;
-    width: 100%;
-    min-width: 0;
-    max-width: 100%;
   }
 
   .dual-device-frame {
+    grid-template-columns: 1fr;
     padding: 44px 14px 18px 14px;
-    display: flex;
-    flex-direction: column;
     gap: 14px;
   }
 
@@ -6679,12 +6704,14 @@ select.form-control option {
   }
 
   .dd-mobile-frame {
-    position: relative;
-    right: auto;
-    bottom: auto;
     width: 100%;
     max-width: 240px;
     margin: 0 auto;
+  }
+
+  .landing-turnero-stage {
+    min-height: auto;
+    padding: 18px 12px 22px 12px;
   }
 
   .offerings-stack {
@@ -6757,5 +6784,45 @@ select.form-control option {
   .precall-highlight-bar {
     flex-direction: column;
     align-items: flex-start;
+  }
+}
+
+@media (max-width: 380px) {
+  .landing-local-page .nav-actions .btn-sm {
+    padding: 6px 10px;
+    font-size: 0.72rem;
+    gap: 4px;
+  }
+
+  .landing-local-page .nav-actions .btn-sm svg {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .rubros-marquee-track,
+  .rubros-marquee-track.reverse-scroll {
+    animation: none;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .rubros-marquee-track [aria-hidden="true"] {
+    display: none;
+  }
+
+  .rubros-marquee-wrap {
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+
+  .mockup-floating-toast,
+  .pulse-dot,
+  .sectors-badge-dot {
+    animation: none;
   }
 }

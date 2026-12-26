@@ -58,9 +58,11 @@ if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
 // 6. Prevenir inyecciones en los encabezados
 $name    = str_replace(["\r", "\n"], '', $name);
 $company = str_replace(["\r", "\n"], '', $company);
+$email   = str_replace(["\r", "\n"], '', $email);
 $service = str_replace(["\r", "\n"], '', $service);
 
 // 7. Configuración del destinatario y asunto
+date_default_timezone_set('America/Argentina/Buenos_Aires');
 $to      = 'cuentas@headbrandpartner.com.ar';
 $subject = 'Nueva Consulta Web: ' . $name . ' (' . $company . ') - ' . $service;
 
@@ -86,8 +88,8 @@ $emailBody = '
     .value { font-size: 15px; color: #0f172a; line-height: 1.5; }
     .tag { display: inline-block; background: #FEF3C7; color: #92400E; padding: 4px 10px; border-radius: 6px; font-weight: 700; font-size: 13px; }
     .message-box { background: #f8fafc; border-left: 4px solid #F5BD02; padding: 16px; border-radius: 0 8px 8px 0; font-size: 14px; line-height: 1.6; color: #334155; }
-    .cta-actions { margin-top: 25px; padding-top: 20px; border-top: 1px dashed #cbd5e1; display: flex; gap: 10px; }
-    .btn-action { display: inline-block; padding: 10px 18px; border-radius: 8px; text-decoration: none; font-size: 13px; font-weight: 600; }
+    .cta-actions { margin-top: 25px; padding-top: 20px; border-top: 1px dashed #cbd5e1; }
+    .btn-action { display: inline-block; padding: 10px 18px; border-radius: 8px; text-decoration: none; font-size: 13px; font-weight: 600; margin-right: 8px; margin-bottom: 8px; }
     .btn-mail { background: #07090e; color: #ffffff !important; }
     .btn-wa { background: #25D366; color: #ffffff !important; }
     .footer { background: #f8fafc; padding: 16px 32px; text-align: center; font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0; }
