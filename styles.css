@@ -5021,7 +5021,7 @@ select.form-control option {
    STANDALONE LANDING PAGE: PRESENCIA LOCAL CON GOOGLE
    ========================================================================== */
 .local-hero-section {
-  padding: 76px 0 84px 0;
+  padding: 58px 0 64px 0;
   position: relative;
   overflow: hidden;
 }
@@ -5051,7 +5051,7 @@ select.form-control option {
 
 /* Pain Reviews Strip (Slide 4 top) */
 .local-pain-section {
-  padding: 20px 0 70px 0;
+  padding: 10px 0 54px 0;
 }
 
 .pain-reviews-grid {
@@ -5127,62 +5127,37 @@ select.form-control option {
 
 /* Circuit Section Wrapper on Landing */
 .local-circuit-section {
-  padding: 76px 0;
+  padding: 60px 0;
   background: var(--bg-dark-secondary);
   border-top: 1px solid var(--border-subtle);
   border-bottom: 1px solid var(--border-subtle);
 }
 
-/* Offerings 4 Detailed Pillars (Slides 5, 6, 7, 8 & 13) */
+/* Offerings 4 Standardized Pillars (Left Typography / Right Visual — CreceLocal Rhythm) */
 .offerings-section {
-  padding: 100px 0;
-}
-
-.offerings-quick-nav {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 26px;
-}
-
-.offering-pill {
-  padding: 8px 16px;
-  border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--border-light);
-  color: var(--text-secondary);
-  font-size: 0.84rem;
-  font-weight: 600;
-  transition: all var(--transition-fast);
-}
-
-.offering-pill:hover {
-  background: rgba(245, 189, 2, 0.14);
-  border-color: var(--brand-yellow);
-  color: #ffffff;
-  transform: translateY(-2px);
+  padding: 76px 0;
 }
 
 .offerings-stack {
   display: flex;
   flex-direction: column;
-  gap: 84px;
+  gap: 36px;
 }
 
 .offering-feature-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
-  gap: 48px;
+  grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
+  gap: 40px;
   align-items: center;
+  padding: 36px 34px;
+  border-radius: var(--radius-xl);
+  background: linear-gradient(155deg, rgba(16, 21, 34, 0.72) 0%, rgba(10, 13, 22, 0.88) 100%);
+  border: 1px solid var(--border-subtle);
+  transition: border-color var(--transition-normal);
 }
 
-.offering-feature-row.reverse .offering-text-col {
-  order: 2;
-}
-
-.offering-feature-row.reverse .offering-visual-col {
-  order: 1;
+.offering-feature-row:hover {
+  border-color: rgba(245, 189, 2, 0.28);
 }
 
 .offering-step-kicker {
@@ -5958,7 +5933,7 @@ select.form-control option {
 
 /* Single All-Inclusive Plan + Optionals (Slide 10) */
 .single-plan-section {
-  padding: 100px 0;
+  padding: 76px 0;
 }
 
 .plan-manifesto-pills {
@@ -6179,9 +6154,9 @@ select.form-control option {
 
 .optionals-list li {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
-  padding: 12px;
+  padding: 13px 14px;
   border-radius: var(--radius-md);
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--border-subtle);
@@ -6220,7 +6195,7 @@ select.form-control option {
 
 /* Work Process 3-Step Section (Slide 11) */
 .work-process-section {
-  padding: 96px 0;
+  padding: 72px 0;
   background: var(--bg-dark-secondary);
   border-top: 1px solid var(--border-subtle);
   border-bottom: 1px solid var(--border-subtle);
@@ -6715,7 +6690,12 @@ select.form-control option {
   }
 
   .offerings-stack {
-    gap: 54px;
+    gap: 24px;
+  }
+
+  .offering-feature-row {
+    padding: 22px 16px;
+    gap: 24px;
   }
 
   .spc-header {
