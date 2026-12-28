@@ -56,9 +56,9 @@ if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
 }
 
 // 6. Prevenir inyecciones en los encabezados
-$name    = str_replace(["\r", "\n"], '', $name);
+$name    = str_replace(["\r", "\n", "<", ">"], '', $name);
 $company = str_replace(["\r", "\n"], '', $company);
-$email   = str_replace(["\r", "\n"], '', $email);
+$email   = str_replace(["\r", "\n", "<", ">"], '', $email);
 $service = str_replace(["\r", "\n"], '', $service);
 
 // 7. Configuración del destinatario y asunto
@@ -144,7 +144,8 @@ $headers   = [];
 $headers[] = 'MIME-Version: 1.0';
 $headers[] = 'Content-type: text/html; charset=UTF-8';
 $headers[] = 'From: Web Head Brand Partner <cuentas@headbrandpartner.com.ar>';
-$headers[] = 'Reply-To: ' . $name . ' <' . $email . '>';
+$encodedReplyName = '=?UTF-8?B?' . base64_encode($name) . '?=';
+$headers[] = 'Reply-To: ' . $encodedReplyName . ' <' . $email . '>';
 $headers[] = 'X-Mailer: PHP/' . phpversion();
 
 // Codificar asunto en UTF-8 para evitar problemas con acentos y caracteres especiales

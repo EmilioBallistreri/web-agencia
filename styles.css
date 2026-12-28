@@ -5146,8 +5146,8 @@ select.form-control option {
 
 .offering-feature-row {
   display: grid;
-  grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
-  gap: 40px;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: 32px;
   align-items: center;
   padding: 36px 34px;
   border-radius: var(--radius-xl);
@@ -6606,15 +6606,22 @@ select.form-control option {
 }
 
 .agenda-modal-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
 }
 
 .agenda-modal-actions .btn {
-  flex: 1;
-  min-width: 200px;
+  width: 100%;
+  padding: 13px 16px;
+  font-size: 0.92rem;
+}
+
+#confirmAgendaEmailBtn {
+  grid-column: 1 / -1;
+  padding: 11px 16px;
+  font-size: 0.86rem;
 }
 
 /* ==========================================================================
@@ -6757,9 +6764,12 @@ select.form-control option {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .agenda-modal-actions {
+    grid-template-columns: 1fr;
+  }
+
   .agenda-modal-actions .btn {
     width: 100%;
-    min-width: 0;
   }
 }
 
@@ -7090,6 +7100,7 @@ select.form-control option {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
 .ew-headline {
@@ -7137,22 +7148,29 @@ select.form-control option {
 
 .ew-stats-row {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
   padding-top: 6px;
   border-top: 1px solid rgba(15, 23, 42, 0.08);
 }
 
+.ew-stats-row > div {
+  min-width: 0;
+}
+
 .ew-stats-row strong {
   display: block;
-  font-size: 0.66rem;
+  font-size: 0.64rem;
   color: #18181b;
 }
 
 .ew-stats-row span {
   display: block;
-  font-size: 0.46rem;
+  font-size: 0.45rem;
   color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ew-form-card {

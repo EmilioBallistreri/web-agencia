@@ -101,8 +101,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   filterBtns.forEach(btn => {
     btn.addEventListener('click', () => {
-      filterBtns.forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
+      filterBtns.forEach(b => {
+        const isActive = b === btn;
+        b.classList.toggle('active', isActive);
+        b.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      });
 
       const filterValue = btn.getAttribute('data-filter');
 
@@ -110,8 +113,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const cardCategory = card.getAttribute('data-category');
         if (filterValue === 'all' || cardCategory === filterValue) {
           card.style.display = 'flex';
-          card.style.opacity = '1';
-          card.style.transform = 'translateY(0)';
+          card.classList.add('is-revealed');
         } else {
           card.style.display = 'none';
         }
@@ -475,8 +477,15 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    const openAgendaModal = () => {
+    let lastFocusedTrigger = null;
+
+    const openAgendaModal = (triggerEl) => {
+      lastFocusedTrigger = triggerEl || document.activeElement;
       closeMobileMenu();
+      if (agendaStatusMsg) {
+        agendaStatusMsg.textContent = '';
+        agendaStatusMsg.className = 'form-status';
+      }
       agendaModal.classList.add('open');
       agendaModal.setAttribute('aria-hidden', 'false');
       document.body.classList.add('modal-open');
@@ -487,12 +496,15 @@ document.addEventListener('DOMContentLoaded', () => {
       agendaModal.classList.remove('open');
       agendaModal.setAttribute('aria-hidden', 'true');
       document.body.classList.remove('modal-open');
+      if (lastFocusedTrigger && typeof lastFocusedTrigger.focus === 'function') {
+        lastFocusedTrigger.focus();
+      }
     };
 
     openAgendaBtns.forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.preventDefault();
-        openAgendaModal();
+        openAgendaModal(btn);
       });
     });
 
@@ -571,8 +583,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!data) return;
 
         const baseDate = selectedDateObj || new Date();
-        const [hours, minutes] = data.time.split(':').map(Number);
-        const start = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), hours || 11, minutes || 30);
+        const [rawHours, rawMinutes] = data.time.split(':').map(Number);
+        const startHour = Number.isFinite(rawHours) ? rawHours : 11;
+        const startMinute = Number.isFinite(rawMinutes) ? rawMinutes : 0;
+        const start = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), startHour, startMinute);
         const end = new Date(start.getTime() + 20 * 60 * 1000);
 
         const pad = (n) => String(n).padStart(2, '0');
