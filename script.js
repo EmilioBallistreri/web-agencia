@@ -410,17 +410,21 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // 10. Interactive Agency Call Booking Agenda Modal
+  // Si la agencia tiene un link de Google Calendar Appointment Schedule o Calendly, pegarlo aquí:
+  const AGENCY_CALENDAR_URL = '';
   const agendaModal = document.getElementById('agendaModal');
   const openAgendaBtns = document.querySelectorAll('[data-open-agenda]');
   const closeAgendaBtn = document.getElementById('closeAgendaModal');
   const agendaDaysGrid = document.getElementById('agendaDaysGrid');
   const agendaTimesGrid = document.getElementById('agendaTimesGrid');
   const agencyAgendaForm = document.getElementById('agencyAgendaForm');
+  const confirmAgendaCalBtn = document.getElementById('confirmAgendaCalBtn');
   const confirmAgendaEmailBtn = document.getElementById('confirmAgendaEmailBtn');
   const agendaStatusMsg = document.getElementById('agendaStatusMsg');
 
   if (agendaModal && agendaDaysGrid) {
     let selectedDay = '';
+    let selectedDateObj = null;
     let selectedTime = '11:30';
 
     // Populate next 6 weekdays (Mon-Fri) in Spanish
@@ -434,24 +438,28 @@ document.addEventListener('DOMContentLoaded', () => {
       const dow = cursor.getDay();
       if (dow !== 0 && dow !== 6) {
         const label = `${dayNames[dow]} ${cursor.getDate()} ${monthNames[cursor.getMonth()]}`;
-        days.push(label);
+        days.push({ label, date: new Date(cursor.getTime()) });
       }
       cursor.setDate(cursor.getDate() + 1);
     }
 
     agendaDaysGrid.innerHTML = '';
-    days.forEach((dayLabel, idx) => {
+    days.forEach((dayItem, idx) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `agenda-slot-btn${idx === 0 ? ' active' : ''}`;
-      btn.textContent = dayLabel;
-      btn.setAttribute('data-day', dayLabel);
-      if (idx === 0) selectedDay = dayLabel;
+      btn.textContent = dayItem.label;
+      btn.setAttribute('data-day', dayItem.label);
+      if (idx === 0) {
+        selectedDay = dayItem.label;
+        selectedDateObj = dayItem.date;
+      }
 
       btn.addEventListener('click', () => {
         agendaDaysGrid.querySelectorAll('.agenda-slot-btn').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
-        selectedDay = dayLabel;
+        selectedDay = dayItem.label;
+        selectedDateObj = dayItem.date;
       });
 
       agendaDaysGrid.appendChild(btn);
@@ -549,6 +557,40 @@ document.addEventListener('DOMContentLoaded', () => {
         const waUrl = `https://wa.me/${AGENCY_WHATSAPP_PHONE}?text=${encodeURIComponent(text)}`;
         window.open(waUrl, '_blank', 'noopener,noreferrer');
         showAgendaStatus(`¡Listo! Abrimos WhatsApp para confirmar tu llamada el ${data.day} a las ${data.time} hs.`, 'success');
+      });
+    }
+
+    if (confirmAgendaCalBtn) {
+      confirmAgendaCalBtn.addEventListener('click', () => {
+        if (AGENCY_CALENDAR_URL) {
+          window.open(AGENCY_CALENDAR_URL, '_blank', 'noopener,noreferrer');
+          return;
+        }
+
+        const data = collectAgendaData();
+        if (!data) return;
+
+        const baseDate = selectedDateObj || new Date();
+        const [hours, minutes] = data.time.split(':').map(Number);
+        const start = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), hours || 11, minutes || 30);
+        const end = new Date(start.getTime() + 20 * 60 * 1000);
+
+        const pad = (n) => String(n).padStart(2, '0');
+        const fmt = (d) =>
+          `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+
+        const title = `Llamada Demo Web (20 min) - ${data.business} x Head Brand Partner`;
+        const details = `Nombre: ${data.name}\nNegocio: ${data.business}\nWhatsApp: ${data.phone}\nEmail: ${data.email}\nFicha Google: ${data.google}\nInstagram: ${data.instagram}`;
+        const calUrl =
+          `https://calendar.google.com/calendar/render?action=TEMPLATE` +
+          `&text=${encodeURIComponent(title)}` +
+          `&dates=${fmt(start)}/${fmt(end)}` +
+          `&ctz=America/Argentina/Buenos_Aires` +
+          `&details=${encodeURIComponent(details)}` +
+          `&add=${encodeURIComponent('cuentas@headbrandpartner.com.ar')}`;
+
+        window.open(calUrl, '_blank', 'noopener,noreferrer');
+        showAgendaStatus(`¡Listo! Abrimos Google Calendar con tu cita del ${data.day} a las ${data.time} hs e invitamos a cuentas@headbrandpartner.com.ar.`, 'success');
       });
     }
 
