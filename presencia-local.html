@@ -1206,24 +1206,29 @@
     </section>
 
     <!-- =======================================================================
-         CTA FINAL DE CONVERSIÓN
+         TURNERO EN VIVO DE LA AGENCIA (DEMO REAL EN 4 PASOS)
          ======================================================================= -->
-    <section class="local-final-cta-section">
+    <section class="local-live-agenda-section" id="agendar-llamada">
       <div class="container">
-        <div class="local-final-cta-card">
-          <span class="journey-kicker">Gratis sin compromiso · Llamada de 20 minutos</span>
-          <h2>¿Querés ver cómo quedaría <span class="text-gradient">tu nueva web</span>?</h2>
-          <p>Agendá tu llamada de demo con nuestro equipo. Analizamos tu ficha de Google y tu Instagram antes de reunirnos para mostrarte una propuesta gratis sin compromiso.</p>
-          <div class="hero-cta-group" style="justify-content: center; margin-bottom: 0;">
-            <button type="button" class="btn btn-primary btn-lg" data-open-agenda>
-              <svg viewBox="0 0 24 24"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zm0-12H5V6h14v2z"/></svg>
-              <span>Agendar llamada ahora</span>
-            </button>
-            <a href="https://wa.me/5493513559835?text=Hola%20Head%20Brand%20Partner%2C%20quiero%20agendar%20una%20llamada%20por%20Presencia%20Local." target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp btn-lg">
-              <svg viewBox="0 0 24 24"><path d="M20.52 3.48A11.9 11.9 0 0 0 12.06 0C5.45 0 .09 5.36.09 11.97c0 2.11.55 4.17 1.6 5.99L0 24l6.23-1.63a11.9 11.9 0 0 0 5.83 1.51h.01c6.61 0 11.97-5.36 11.97-11.97 0-3.2-.12-6.22-3.52-8.43zM12.06 21.88h-.01c-1.8 0-3.56-.48-5.1-1.39l-.37-.22-3.79.99 1.01-3.69-.24-.38a9.92 9.92 0 0 1-1.52-5.22c0-5.49 4.47-9.96 9.98-9.96 2.66 0 5.16 1.04 7.04 2.92a9.9 9.9 0 0 1 2.92 7.04c0 5.5-4.47 9.91-9.92 9.91z"/></svg>
-              <span>Escribir por WhatsApp</span>
-            </a>
+        <header class="section-header">
+          <div class="section-tag">
+            <svg viewBox="0 0 24 24"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zm0-12H5V6h14v2z"/></svg>
+            Probá el sistema en vivo · Gratis sin compromiso
           </div>
+          <h2 class="section-title">Agendá tu llamada en <span class="text-gradient">nuestro turnero online</span></h2>
+          <p class="section-subtitle">
+            Así de simple reservan tus futuros clientes: elegí el motivo, el día y un horario libre de hasta 30 minutos. Antes de la llamada preparamos una propuesta gratis de tu nueva Web.
+          </p>
+        </header>
+
+        <div class="inline-turnero-wrap" id="inlineTurneroMount"></div>
+
+        <div class="inline-turnero-wa-alt">
+          <span>¿Preferís escribirnos directamente ahora?</span>
+          <a href="https://wa.me/5493513559835?text=Hola%20Head%20Brand%20Partner%2C%20quiero%20agendar%20una%20llamada%20por%20Presencia%20Local." target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp btn-sm">
+            <svg viewBox="0 0 24 24"><path d="M20.52 3.48A11.9 11.9 0 0 0 12.06 0C5.45 0 .09 5.36.09 11.97c0 2.11.55 4.17 1.6 5.99L0 24l6.23-1.63a11.9 11.9 0 0 0 5.83 1.51h.01c6.61 0 11.97-5.36 11.97-11.97 0-3.2-.12-6.22-3.52-8.43zM12.06 21.88h-.01c-1.8 0-3.56-.48-5.1-1.39l-.37-.22-3.79.99 1.01-3.69-.24-.38a9.92 9.92 0 0 1-1.52-5.22c0-5.49 4.47-9.96 9.98-9.96 2.66 0 5.16 1.04 7.04 2.92a9.9 9.9 0 0 1 2.92 7.04c0 5.5-4.47 9.91-9.92 9.91z"/></svg>
+            <span>Escribir por WhatsApp</span>
+          </a>
         </div>
       </div>
     </section>
@@ -1281,6 +1286,7 @@
 
       <div class="footer-bottom">
         <span>&copy; 2026 Head Brand Partner. Todos los derechos reservados.</span>
+        <a href="admin-agenda.html" class="footer-admin-link">Acceso Equipo</a>
       </div>
     </div>
   </footer>
@@ -1292,90 +1298,26 @@
   </a>
 
   <!-- =======================================================================
-       MODAL INTERACTIVO: AGENDA DE LLAMADA PARA LA AGENCIA (Slide 7)
+       MODAL INTERACTIVO: TURNERO DE LLAMADAS EN 4 PASOS (ESTILO VADÓN)
        ======================================================================= -->
   <div class="agenda-modal-overlay" id="agendaModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="agendaModalTitle">
-    <div class="agenda-modal-dialog">
+    <div class="agenda-modal-dialog agenda-modal-turnero">
       <button type="button" class="agenda-modal-close" id="closeAgendaModal" aria-label="Cerrar agenda">
         <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
       </button>
 
       <div class="agenda-modal-header">
-        <span class="journey-kicker">Agenda Head Brand Partner · 20 min</span>
+        <span class="journey-kicker">Turnero Online HBP · Máx. 30 min</span>
         <h3 id="agendaModalTitle">Agendá tu llamada de demo</h3>
-        <p>Elegí día y horario (Lunes a viernes de 9 a 17 hs). Si nos dejás tu ficha de Google o Instagram, preparamos una propuesta <strong>gratis sin compromiso de tu nueva Web</strong> antes de la llamada.</p>
+        <p>Elegí motivo, día y horario disponible (Lun a Vie 9 a 17 hs). Si dejás tu ficha de Google o Instagram, preparamos una propuesta <strong>gratis sin compromiso de tu nueva Web</strong>.</p>
       </div>
 
-      <form id="agencyAgendaForm" class="agenda-modal-form" novalidate>
-        <div class="agenda-picker-block">
-          <label class="form-label">1. Elegí un día disponible *</label>
-          <div class="agenda-days-grid" id="agendaDaysGrid"></div>
-        </div>
-
-        <div class="agenda-picker-block">
-          <label class="form-label">2. Elegí el horario (Hora Argentina) *</label>
-          <div class="agenda-times-grid" id="agendaTimesGrid">
-            <button type="button" class="agenda-slot-btn" data-time="09:30">09:30 hs</button>
-            <button type="button" class="agenda-slot-btn" data-time="10:30">10:30 hs</button>
-            <button type="button" class="agenda-slot-btn active" data-time="11:30">11:30 hs</button>
-            <button type="button" class="agenda-slot-btn" data-time="14:00">14:00 hs</button>
-            <button type="button" class="agenda-slot-btn" data-time="15:00">15:00 hs</button>
-            <button type="button" class="agenda-slot-btn" data-time="16:00">16:00 hs</button>
-          </div>
-        </div>
-
-        <div class="form-row">
-          <div class="form-group">
-            <label for="agendaName" class="form-label">Tu Nombre *</label>
-            <input type="text" id="agendaName" class="form-control" placeholder="Ej. Martín López" required>
-          </div>
-          <div class="form-group">
-            <label for="agendaBusiness" class="form-label">Nombre de tu negocio *</label>
-            <input type="text" id="agendaBusiness" class="form-control" placeholder="Ej. Estética Norte" required>
-          </div>
-        </div>
-
-        <div class="form-row">
-          <div class="form-group">
-            <label for="agendaPhone" class="form-label">WhatsApp *</label>
-            <input type="tel" id="agendaPhone" class="form-control" placeholder="+54 9 351 123-4567" required>
-          </div>
-          <div class="form-group">
-            <label for="agendaEmail" class="form-label">Email *</label>
-            <input type="email" id="agendaEmail" class="form-control" placeholder="tu@negocio.com" required>
-          </div>
-        </div>
-
-        <div class="form-row">
-          <div class="form-group">
-            <label for="agendaGoogle" class="form-label">Ficha de Google / Maps (para armar tu demo)</label>
-            <input type="text" id="agendaGoogle" class="form-control" placeholder="Nombre o link en Google Maps">
-          </div>
-          <div class="form-group">
-            <label for="agendaInstagram" class="form-label">Instagram (opcional)</label>
-            <input type="text" id="agendaInstagram" class="form-control" placeholder="@tunegocio">
-          </div>
-        </div>
-
-        <div class="agenda-modal-actions">
-          <button type="submit" class="btn btn-whatsapp btn-lg" id="confirmAgendaWaBtn">
-            <svg viewBox="0 0 24 24"><path d="M20.52 3.48A11.9 11.9 0 0 0 12.06 0C5.45 0 .09 5.36.09 11.97c0 2.11.55 4.17 1.6 5.99L0 24l6.23-1.63a11.9 11.9 0 0 0 5.83 1.51h.01c6.61 0 11.97-5.36 11.97-11.97 0-3.2-.12-6.22-3.52-8.43zM12.06 21.88h-.01c-1.8 0-3.56-.48-5.1-1.39l-.37-.22-3.79.99 1.01-3.69-.24-.38a9.92 9.92 0 0 1-1.52-5.22c0-5.49 4.47-9.96 9.98-9.96 2.66 0 5.16 1.04 7.04 2.92a9.9 9.9 0 0 1 2.92 7.04c0 5.5-4.47 9.91-9.92 9.91z"/></svg>
-            <span>Confirmar por WhatsApp</span>
-          </button>
-          <button type="button" class="btn btn-primary btn-lg" id="confirmAgendaCalBtn">
-            <svg viewBox="0 0 24 24"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zm0-12H5V6h14v2z"/></svg>
-            <span>Agendar en Calendar</span>
-          </button>
-          <button type="button" class="btn btn-secondary btn-lg" id="confirmAgendaEmailBtn">
-            <span>Reservar por Email</span>
-          </button>
-        </div>
-
-        <div id="agendaStatusMsg" class="form-status" role="alert"></div>
-      </form>
+      <div id="modalTurneroMount"></div>
     </div>
   </div>
 
+  <script src="js/agenda-store.js"></script>
+  <script src="js/agenda-widget.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

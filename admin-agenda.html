@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Panel de Agenda | Head Brand Partner</title>
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" type="image/jpeg" href="assets/logo-head.jpg">
+  <meta name="theme-color" content="#07090e">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="hbp-admin-page">
+
+  <!-- PANTALLA DE ACCESO PRIVADO PARA SOCIOS -->
+  <div class="admin-gate-overlay" id="adminGateOverlay">
+    <div class="admin-gate-card">
+      <div class="logo-image-box" style="margin: 0 auto 14px auto;">
+        <img src="assets/logo-head.jpg" alt="Head Brand Partner" class="logo-img" width="58" height="58">
+      </div>
+      <span class="journey-kicker">Acceso Equipo · HBP</span>
+      <h1>Panel de Agenda</h1>
+      <p>Ingresá la clave de socios para ver, gestionar y cargar llamadas agendadas.</p>
+
+      <form id="adminPinForm" class="admin-gate-form" novalidate>
+        <input type="password" id="adminPinInput" class="form-control" placeholder="Clave de acceso" autocomplete="current-password" required>
+        <button type="submit" class="btn btn-primary btn-lg" id="btnPinSubmit" style="width: 100%;">
+          <span>Ingresar al panel</span>
+          <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+        </button>
+        <div id="adminPinError" class="form-status" role="alert"></div>
+      </form>
+
+      <a href="index.html" class="admin-gate-back">← Volver al sitio web</a>
+    </div>
+  </div>
+
+  <!-- HEADER COMPACTO DEL PANEL -->
+  <header class="site-header admin-header-bar" id="adminShellHeader" style="display: none;">
+    <div class="container admin-nav-wrap">
+      <a href="admin-agenda.html" class="brand-logo" aria-label="Head Brand Partner Panel Agenda">
+        <div class="logo-image-box" style="width: 46px; height: 46px;">
+          <img src="assets/logo-head.jpg" alt="HBP" class="logo-img" width="46" height="46">
+        </div>
+        <div class="admin-brand-labels">
+          <strong>Agenda HBP</strong>
+          <span id="adminSyncBadge">Sincronizado</span>
+        </div>
+      </a>
+
+      <nav class="admin-tabs-bar" aria-label="Secciones del panel">
+        <button type="button" class="admin-tab-btn active" data-admin-view="viewAgenda">Agenda</button>
+        <button type="button" class="admin-tab-btn" data-admin-view="viewHistory">Llamadas</button>
+        <button type="button" class="admin-tab-btn" data-admin-view="viewConfig">Config</button>
+      </nav>
+
+      <div class="admin-header-actions">
+        <a href="presencia-local.html#agendar-llamada" class="btn btn-secondary btn-sm">Ver turnero</a>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnAdminLogout">Salir</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="admin-main-shell" id="adminShellMain" style="display: none;">
+    <div class="container">
+
+      <!-- VISTA 1: AGENDA DIARIA -->
+      <section id="viewAgenda" class="admin-view-section active">
+        <div class="admin-controls-card">
+          <div class="admin-date-stepper">
+            <button type="button" class="admin-step-btn" id="btnPrevDay" aria-label="Día anterior">‹</button>
+            <input type="date" id="adminDatePicker" class="form-control admin-date-input" aria-label="Fecha">
+            <button type="button" class="admin-step-btn" id="btnNextDay" aria-label="Día siguiente">›</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnTodayQuick">Hoy</button>
+          </div>
+
+          <div class="admin-controls-right">
+            <select id="adminAdvisorFilter" class="form-control admin-select-sm" aria-label="Filtrar por asesor">
+              <option value="todos">Todos los asesores</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnRefreshAgenda" title="Actualizar agenda">↻ Actualizar</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btnOpenManualModal">+ Nueva llamada</button>
+          </div>
+        </div>
+
+        <!-- KPIs del día -->
+        <div class="admin-kpi-row">
+          <div class="admin-kpi-box">
+            <span>Agendadas</span>
+            <strong id="kpiTotal">0</strong>
+          </div>
+          <div class="admin-kpi-box">
+            <span>Horarios libres</span>
+            <strong class="kpi-green" id="kpiFree">0</strong>
+          </div>
+          <div class="admin-kpi-box">
+            <span>Realizadas</span>
+            <strong class="kpi-gold" id="kpiDone">0</strong>
+          </div>
+        </div>
+
+        <!-- Lista de bloques de 30 min -->
+        <div class="admin-board-card">
+          <div class="admin-board-head">
+            <h2 id="agendaBoardTitle">Agenda del día</h2>
+            <div class="admin-slot-filters" id="agendaSlotFilter">
+              <button type="button" class="slot-filter-btn active" data-slot-filter="all">Todos</button>
+              <button type="button" class="slot-filter-btn" data-slot-filter="booked">Ocupados</button>
+            </div>
+          </div>
+          <div class="admin-slots-list" id="adminAgendaList"></div>
+        </div>
+      </section>
+
+      <!-- VISTA 2: HISTORIAL DE LLAMADAS -->
+      <section id="viewHistory" class="admin-view-section">
+        <div class="admin-controls-card history-filters-grid">
+          <select id="histAdvisorFilter" class="form-control admin-select-sm">
+            <option value="todos">Todos los asesores</option>
+          </select>
+          <select id="histSourceFilter" class="form-control admin-select-sm">
+            <option value="todos">Todos los canales</option>
+            <option value="web">Web Online</option>
+            <option value="whatsapp">WhatsApp</option>
+            <option value="telefono">Teléfono</option>
+            <option value="instagram">Instagram DM</option>
+            <option value="presencial">Referido / Directo</option>
+          </select>
+          <select id="histStatusFilter" class="form-control admin-select-sm">
+            <option value="todos">Todos los estados</option>
+            <option value="pendiente">Pendiente</option>
+            <option value="confirmado">Confirmada</option>
+            <option value="atendido">Realizada</option>
+            <option value="no-asistio">No asistió</option>
+            <option value="cancelado">Cancelada</option>
+          </select>
+          <input type="text" id="histSearchInput" class="form-control admin-select-sm" placeholder="Buscar cliente, negocio o WhatsApp...">
+        </div>
+
+        <div class="admin-board-card">
+          <div class="admin-slots-list" id="adminHistoryList"></div>
+        </div>
+      </section>
+
+      <!-- VISTA 3: CONFIGURACIÓN DE HORARIOS Y EQUIPO -->
+      <section id="viewConfig" class="admin-view-section">
+        <div class="admin-board-card admin-config-card">
+          <div class="admin-board-head">
+            <h2>Horarios y reglas de la agencia</h2>
+          </div>
+
+          <div class="admin-config-grid">
+            <div class="form-group">
+              <label for="cfgStartHour" class="form-label">Hora de inicio</label>
+              <select id="cfgStartHour" class="form-control">
+                <option value="8">08:00 hs</option>
+                <option value="9">09:00 hs</option>
+                <option value="10">10:00 hs</option>
+                <option value="11">11:00 hs</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="cfgEndHour" class="form-label">Hora de cierre</label>
+              <select id="cfgEndHour" class="form-control">
+                <option value="16">16:00 hs</option>
+                <option value="17">17:00 hs</option>
+                <option value="18">18:00 hs</option>
+                <option value="19">19:00 hs</option>
+                <option value="20">20:00 hs</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="cfgSlotMinutes" class="form-label">Duración máxima por bloque</label>
+              <select id="cfgSlotMinutes" class="form-control">
+                <option value="30">30 minutos (máximo media hora)</option>
+                <option value="20">20 minutos</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="cfgAdvisors" class="form-label">Asesores (separados por coma)</label>
+              <input type="text" id="cfgAdvisors" class="form-control" placeholder="Emiliano, Diego">
+            </div>
+
+            <div class="form-group">
+              <label for="cfgNewPin" class="form-label">Cambiar clave de socios (opcional)</label>
+              <input type="password" id="cfgNewPin" class="form-control" placeholder="Dejar vacío para mantener la actual">
+            </div>
+
+            <div class="form-group admin-checkbox-wrap">
+              <label class="admin-check-label">
+                <input type="checkbox" id="cfgAllowSaturday">
+                <span>Habilitar también sábados en la web pública</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="admin-config-footer">
+            <span id="cfgLiveStatus" class="admin-cfg-status"></span>
+            <button type="button" class="btn btn-primary" id="btnSaveConfig">Guardar configuración</button>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- MODAL: CARGAR LLAMADA MANUAL -->
+  <div class="agenda-modal-overlay" id="manualBookingModal" aria-hidden="true" role="dialog" aria-modal="true">
+    <div class="agenda-modal-dialog">
+      <button type="button" class="agenda-modal-close" id="btnCloseManualModal" aria-label="Cerrar">
+        <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+      </button>
+
+      <div class="agenda-modal-header">
+        <span class="journey-kicker">Carga manual · Bloquea horario en la web</span>
+        <h3>+ Agendar llamada manual</h3>
+      </div>
+
+      <form id="manualBookingForm" novalidate>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="manSource" class="form-label">Canal *</label>
+            <select id="manSource" class="form-control" required>
+              <option value="whatsapp">WhatsApp</option>
+              <option value="telefono">Teléfono</option>
+              <option value="instagram">Instagram DM</option>
+              <option value="presencial">Referido / Directo</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="manAdvisor" class="form-label">Asesor *</label>
+            <select id="manAdvisor" class="form-control" required></select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="manDate" class="form-label">Fecha *</label>
+            <input type="date" id="manDate" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label for="manTime" class="form-label">Horario *</label>
+            <select id="manTime" class="form-control" required></select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="manService" class="form-label">Motivo *</label>
+          <select id="manService" class="form-control" required></select>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="manClientName" class="form-label">Nombre del cliente *</label>
+            <input type="text" id="manClientName" class="form-control" placeholder="Ej. Carlos Gómez" required>
+          </div>
+          <div class="form-group">
+            <label for="manBusiness" class="form-label">Negocio / Rubro *</label>
+            <input type="text" id="manBusiness" class="form-control" placeholder="Ej. Aires Acondicionados Sur" required>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="manPhone" class="form-label">WhatsApp</label>
+            <input type="tel" id="manPhone" class="form-control" placeholder="351 555-1234">
+          </div>
+          <div class="form-group">
+            <label for="manEmail" class="form-label">Email</label>
+            <input type="email" id="manEmail" class="form-control" placeholder="cliente@negocio.com">
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="manGoogle" class="form-label">Ficha Google / Maps</label>
+            <input type="text" id="manGoogle" class="form-control" placeholder="Link o nombre">
+          </div>
+          <div class="form-group">
+            <label for="manInstagram" class="form-label">Instagram</label>
+            <input type="text" id="manInstagram" class="form-control" placeholder="@negocio">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="manNotes" class="form-label">Nota interna (opcional)</label>
+          <input type="text" id="manNotes" class="form-control" placeholder="Ej. Quiere demo para el viernes">
+        </div>
+
+        <div id="manualFormError" class="form-status" role="alert"></div>
+
+        <div class="agenda-modal-actions" style="margin-top: 14px;">
+          <button type="button" class="btn btn-secondary" id="btnCancelManualModal">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar llamada</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="hbp-toast-container" id="adminToastContainer"></div>
+
+  <script src="js/agenda-store.js"></script>
+  <script src="js/agenda-admin.js"></script>
+</body>
+</html>

@@ -411,80 +411,31 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // 10. Interactive Agency Call Booking Agenda Modal
-  // Si la agencia tiene un link de Google Calendar Appointment Schedule o Calendly, pegarlo aquí:
-  const AGENCY_CALENDAR_URL = '';
+  // 10. Turnero Interactivo en 4 Pasos (Estilo Vadón — Modal + Sección Embebida)
+  const inlineTurneroMount = document.getElementById('inlineTurneroMount');
+  const modalTurneroMount = document.getElementById('modalTurneroMount');
   const agendaModal = document.getElementById('agendaModal');
   const openAgendaBtns = document.querySelectorAll('[data-open-agenda]');
   const closeAgendaBtn = document.getElementById('closeAgendaModal');
-  const agendaDaysGrid = document.getElementById('agendaDaysGrid');
-  const agendaTimesGrid = document.getElementById('agendaTimesGrid');
-  const agencyAgendaForm = document.getElementById('agencyAgendaForm');
-  const confirmAgendaCalBtn = document.getElementById('confirmAgendaCalBtn');
-  const confirmAgendaEmailBtn = document.getElementById('confirmAgendaEmailBtn');
-  const agendaStatusMsg = document.getElementById('agendaStatusMsg');
 
-  if (agendaModal && agendaDaysGrid) {
-    let selectedDay = '';
-    let selectedDateObj = null;
-    let selectedTime = '11:30';
+  let modalWidget = null;
+  if (inlineTurneroMount && window.HbpBookingWidget) {
+    new window.HbpBookingWidget(inlineTurneroMount, { instanceId: 'inlineTurnero' });
+  }
+  if (modalTurneroMount && window.HbpBookingWidget) {
+    modalWidget = new window.HbpBookingWidget(modalTurneroMount, { instanceId: 'modalTurnero' });
+  }
 
-    // Populate next 6 weekdays (Mon-Fri) in Spanish
-    const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
-    const monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-    const days = [];
-    const cursor = new Date();
-    cursor.setDate(cursor.getDate() + 1);
-
-    while (days.length < 6) {
-      const dow = cursor.getDay();
-      if (dow !== 0 && dow !== 6) {
-        const label = `${dayNames[dow]} ${cursor.getDate()} ${monthNames[cursor.getMonth()]}`;
-        days.push({ label, date: new Date(cursor.getTime()) });
-      }
-      cursor.setDate(cursor.getDate() + 1);
-    }
-
-    agendaDaysGrid.innerHTML = '';
-    days.forEach((dayItem, idx) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `agenda-slot-btn${idx === 0 ? ' active' : ''}`;
-      btn.textContent = dayItem.label;
-      btn.setAttribute('data-day', dayItem.label);
-      if (idx === 0) {
-        selectedDay = dayItem.label;
-        selectedDateObj = dayItem.date;
-      }
-
-      btn.addEventListener('click', () => {
-        agendaDaysGrid.querySelectorAll('.agenda-slot-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        selectedDay = dayItem.label;
-        selectedDateObj = dayItem.date;
-      });
-
-      agendaDaysGrid.appendChild(btn);
-    });
-
-    if (agendaTimesGrid) {
-      agendaTimesGrid.querySelectorAll('.agenda-slot-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          agendaTimesGrid.querySelectorAll('.agenda-slot-btn').forEach(b => b.classList.remove('active'));
-          btn.classList.add('active');
-          selectedTime = btn.getAttribute('data-time') || '11:30';
-        });
-      });
-    }
-
+  if (agendaModal) {
     let lastFocusedTrigger = null;
 
     const openAgendaModal = (triggerEl) => {
       lastFocusedTrigger = triggerEl || document.activeElement;
       closeMobileMenu();
-      if (agendaStatusMsg) {
-        agendaStatusMsg.textContent = '';
-        agendaStatusMsg.className = 'form-status';
+      if (modalWidget && modalWidget.step === 4) {
+        modalWidget.resetToStep(1);
+      } else if (modalWidget) {
+        modalWidget.store.syncPublicFromServer().then(() => modalWidget.render());
       }
       agendaModal.classList.add('open');
       agendaModal.setAttribute('aria-hidden', 'false');
@@ -508,9 +459,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     });
 
-    if (closeAgendaBtn) {
-      closeAgendaBtn.addEventListener('click', closeAgendaModal);
-    }
+    closeAgendaBtn?.addEventListener('click', closeAgendaModal);
 
     agendaModal.addEventListener('click', (e) => {
       if (e.target === agendaModal) closeAgendaModal();
@@ -521,135 +470,6 @@ document.addEventListener('DOMContentLoaded', () => {
         closeAgendaModal();
       }
     });
-
-    const showAgendaStatus = (msg, type) => {
-      if (!agendaStatusMsg) return;
-      agendaStatusMsg.textContent = msg;
-      agendaStatusMsg.className = `form-status ${type}`;
-    };
-
-    const collectAgendaData = () => {
-      const name = document.getElementById('agendaName')?.value.trim();
-      const business = document.getElementById('agendaBusiness')?.value.trim();
-      const phone = document.getElementById('agendaPhone')?.value.trim();
-      const email = document.getElementById('agendaEmail')?.value.trim();
-      const google = document.getElementById('agendaGoogle')?.value.trim() || 'No informado';
-      const instagram = document.getElementById('agendaInstagram')?.value.trim() || 'No informado';
-
-      if (!name || !business || !phone || !email) {
-        showAgendaStatus('Por favor completá tu nombre, negocio, WhatsApp y email para reservar.', 'error');
-        return null;
-      }
-
-      const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailPattern.test(email)) {
-        showAgendaStatus('Por favor ingresá un email válido.', 'error');
-        return null;
-      }
-
-      return { name, business, phone, email, google, instagram, day: selectedDay, time: selectedTime };
-    };
-
-    if (agencyAgendaForm) {
-      agencyAgendaForm.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const data = collectAgendaData();
-        if (!data) return;
-
-        const text = `*Solicitud de Llamada de Demo (20 min) - Presencia Local*\n` +
-                     `📅 *Día:* ${data.day}\n` +
-                     `⏰ *Horario:* ${data.time} hs\n` +
-                     `👤 *Nombre:* ${data.name}\n` +
-                     `🏢 *Negocio:* ${data.business}\n` +
-                     `📱 *WhatsApp:* ${data.phone}\n` +
-                     `📧 *Email:* ${data.email}\n` +
-                     `📍 *Ficha Google:* ${data.google}\n` +
-                     `📸 *Instagram:* ${data.instagram}`;
-
-        const waUrl = `https://wa.me/${AGENCY_WHATSAPP_PHONE}?text=${encodeURIComponent(text)}`;
-        window.open(waUrl, '_blank', 'noopener,noreferrer');
-        showAgendaStatus(`¡Listo! Abrimos WhatsApp para confirmar tu llamada el ${data.day} a las ${data.time} hs.`, 'success');
-      });
-    }
-
-    if (confirmAgendaCalBtn) {
-      confirmAgendaCalBtn.addEventListener('click', () => {
-        if (AGENCY_CALENDAR_URL) {
-          window.open(AGENCY_CALENDAR_URL, '_blank', 'noopener,noreferrer');
-          return;
-        }
-
-        const data = collectAgendaData();
-        if (!data) return;
-
-        const baseDate = selectedDateObj || new Date();
-        const [rawHours, rawMinutes] = data.time.split(':').map(Number);
-        const startHour = Number.isFinite(rawHours) ? rawHours : 11;
-        const startMinute = Number.isFinite(rawMinutes) ? rawMinutes : 0;
-        const start = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), startHour, startMinute);
-        const end = new Date(start.getTime() + 20 * 60 * 1000);
-
-        const pad = (n) => String(n).padStart(2, '0');
-        const fmt = (d) =>
-          `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
-
-        const title = `Llamada Demo Web (20 min) - ${data.business} x Head Brand Partner`;
-        const details = `Nombre: ${data.name}\nNegocio: ${data.business}\nWhatsApp: ${data.phone}\nEmail: ${data.email}\nFicha Google: ${data.google}\nInstagram: ${data.instagram}`;
-        const calUrl =
-          `https://calendar.google.com/calendar/render?action=TEMPLATE` +
-          `&text=${encodeURIComponent(title)}` +
-          `&dates=${fmt(start)}/${fmt(end)}` +
-          `&ctz=America/Argentina/Buenos_Aires` +
-          `&details=${encodeURIComponent(details)}` +
-          `&add=${encodeURIComponent('cuentas@headbrandpartner.com.ar')}`;
-
-        window.open(calUrl, '_blank', 'noopener,noreferrer');
-        showAgendaStatus(`¡Listo! Abrimos Google Calendar con tu cita del ${data.day} a las ${data.time} hs e invitamos a cuentas@headbrandpartner.com.ar.`, 'success');
-      });
-    }
-
-    if (confirmAgendaEmailBtn) {
-      confirmAgendaEmailBtn.addEventListener('click', async () => {
-        const data = collectAgendaData();
-        if (!data) return;
-
-        const originalHtml = confirmAgendaEmailBtn.innerHTML;
-        confirmAgendaEmailBtn.disabled = true;
-        confirmAgendaEmailBtn.innerHTML = '<span>Reservando...</span>';
-
-        try {
-          const formData = new FormData();
-          formData.append('_gotcha', '');
-          formData.append('name', data.name);
-          formData.append('company', data.business);
-          formData.append('email', data.email);
-          formData.append('phone', data.phone);
-          formData.append('service', 'Llamada de Demo - Presencia Local con Google');
-          formData.append(
-            'message',
-            `Reserva de llamada (20 min)\nDía: ${data.day} a las ${data.time} hs\nFicha Google: ${data.google}\nInstagram: ${data.instagram}`
-          );
-
-          const response = await fetch('enviar.php', {
-            method: 'POST',
-            body: formData
-          });
-          const result = await response.json();
-
-          if (response.ok && result.success) {
-            showAgendaStatus(`¡Llamada solicitada para el ${data.day} a las ${data.time} hs! Te confirmamos a la brevedad.`, 'success');
-            agencyAgendaForm?.reset();
-          } else {
-            showAgendaStatus(result.message || 'No pudimos enviar el correo ahora. Podés confirmar por WhatsApp.', 'error');
-          }
-        } catch (err) {
-          showAgendaStatus('Para enviar reservas por email el sitio debe correr en el servidor PHP. Podés confirmar ahora mismo por WhatsApp.', 'error');
-        } finally {
-          confirmAgendaEmailBtn.disabled = false;
-          confirmAgendaEmailBtn.innerHTML = originalHtml;
-        }
-      });
-    }
   }
 
   // 11. Subtle Reveal Animation on Scroll using IntersectionObserver
