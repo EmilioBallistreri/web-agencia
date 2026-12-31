@@ -9124,3 +9124,387 @@ select.form-control option {
     justify-content: flex-end;
   }
 }
+
+/* ==========================================================================
+   CORRECCIONES HBP V3: GOOGLE G OFICIAL, MOCKUPS REALES, PLAN ÚNICO Y TURNERO 3 PASOS
+   ========================================================================== */
+
+/* Oficial Google "G" multicolor sobre círculo blanco nítido */
+.google-g-dot.google-g-official {
+  width: 26px;
+  height: 26px;
+  background: #ffffff;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  padding: 0;
+}
+
+.google-g-dot.google-g-official svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+/* Marcos limpios para las 4 imágenes de mockup de alta resolución */
+.mockup-image-showcase {
+  position: relative;
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  transition: transform var(--transition-normal), box-shadow var(--transition-normal);
+}
+
+/* Ajuste tipográfico Hero Landing para mantener CTA sobre el pliegue en desktop y buen aire en móvil */
+.local-hero-title {
+  font-size: clamp(1.85rem, 3.05vw, 2.85rem);
+  line-height: 1.14;
+  margin-bottom: 16px;
+}
+
+.local-hero-lead {
+  font-size: 1.04rem;
+  line-height: 1.6;
+  margin-bottom: 24px;
+}
+
+.local-hero-section .hero-cta-group .btn,
+.spc-actions .btn {
+  white-space: normal;
+  text-align: center;
+  line-height: 1.25;
+}
+
+.mockup-image-showcase.hero-dark-showcase {
+  background: #07090e;
+  border: 1px solid rgba(245, 189, 2, 0.24);
+  box-shadow: 0 28px 65px rgba(0, 0, 0, 0.65), 0 0 36px rgba(245, 189, 2, 0.08);
+}
+
+.mockup-image-showcase.light-mockup-showcase {
+  background: #f3f5f8;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 24px 58px rgba(0, 0, 0, 0.55);
+}
+
+.mockup-showcase-img {
+  width: 100%;
+  height: auto;
+  display: block;
+  object-fit: cover;
+}
+
+/* Plan Único: lista detallada + panel de precios transparente sin precio tachado */
+.spc-header .plan-tier-pill {
+  white-space: normal;
+  text-align: center;
+  line-height: 1.3;
+  max-width: 280px;
+}
+
+.spc-body {
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
+  align-items: start;
+}
+
+.spc-features-list,
+.spc-price-panel,
+.single-plan-card,
+.optionals-card {
+  min-width: 0;
+}
+
+.spc-features-list.spc-features-detailed li span {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.spc-features-list.spc-features-detailed {
+  gap: 14px;
+}
+
+.spc-features-list.spc-features-detailed li {
+  align-items: flex-start;
+  font-size: 0.92rem;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.spc-features-list.spc-features-detailed li strong {
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.spc-features-list.spc-features-detailed svg {
+  margin-top: 3px;
+}
+
+.spc-price-options {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.spc-price-box {
+  border-radius: var(--radius-md);
+  padding: 16px 14px;
+  text-align: center;
+}
+
+.spc-price-box-transfer {
+  background: linear-gradient(155deg, rgba(16, 185, 129, 0.15) 0%, rgba(245, 189, 2, 0.1) 100%);
+  border: 1.5px solid rgba(16, 185, 129, 0.45);
+  box-shadow: 0 10px 26px rgba(16, 185, 129, 0.12);
+}
+
+.spc-price-box-cuotas {
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--border-light);
+}
+
+.spc-opt-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  background: rgba(16, 185, 129, 0.22);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #6ee7b7;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 6px;
+}
+
+.spc-opt-label {
+  display: block;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+
+.spc-price-box-transfer .spc-price-amount {
+  margin-bottom: 4px;
+}
+
+.spc-cuotas-amount {
+  font-family: var(--font-body);
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.15;
+  margin-bottom: 3px;
+}
+
+.spc-opt-detail {
+  display: block;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.spc-opt-detail strong {
+  color: #ffffff;
+  font-weight: 700;
+}
+
+/* Footer de Landing sin fugas externas */
+.footer-top.footer-top-landing {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.75fr) minmax(0, 1fr);
+}
+
+.footer-cta-note {
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+  line-height: 1.55;
+  margin-bottom: 16px;
+}
+
+.footer-bottom.footer-bottom-landing {
+  justify-content: center;
+  text-align: center;
+}
+
+/* Turnero Online: Encabezado compacto en Paso 2 y oculto en Confirmación */
+.agenda-modal-close {
+  z-index: 6;
+}
+
+.agenda-modal-header {
+  padding-right: 52px;
+}
+
+.agenda-modal-dialog {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(245, 189, 2, 0.35) rgba(255, 255, 255, 0.04);
+}
+
+.agenda-modal-dialog::-webkit-scrollbar {
+  width: 6px;
+}
+
+.agenda-modal-dialog::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 999px;
+}
+
+.agenda-modal-dialog::-webkit-scrollbar-thumb {
+  background: rgba(245, 189, 2, 0.38);
+  border-radius: 999px;
+}
+
+.hbp-days-strip {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.hbp-days-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.agenda-modal-dialog.is-step-compact .agenda-modal-header {
+  margin-bottom: 12px;
+}
+
+.agenda-modal-dialog.is-step-compact .agenda-modal-subtitle {
+  display: none;
+}
+
+.agenda-modal-dialog.is-step-confirmed {
+  padding-top: 56px;
+}
+
+.agenda-modal-dialog.is-step-confirmed .agenda-modal-header {
+  display: none;
+}
+
+/* Turnero Paso Día y Horario: Tarjetas limpias y agrupación Mañana / Tarde */
+.hbp-subhead-days {
+  flex-wrap: wrap;
+}
+
+.hbp-days-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hbp-tz-hint {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.hbp-day-card.hbp-day-card-clean {
+  min-width: 66px;
+  padding: 11px 8px;
+  gap: 4px;
+}
+
+.hbp-time-groups-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.hbp-time-group-label {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+/* Turnero Paso Tus Datos: micro-copy, campo ancho completo y validación inline */
+.hbp-full-field {
+  margin-top: 2px;
+}
+
+.hbp-field-hint {
+  display: block;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  margin-top: 5px;
+  line-height: 1.35;
+}
+
+.hbp-field-error {
+  display: none;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #fca5a5;
+  margin-top: 5px;
+}
+
+.hbp-field-error.visible {
+  display: block;
+}
+
+.form-control.is-invalid {
+  border-color: rgba(248, 113, 113, 0.75);
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.14);
+}
+
+/* Turnero Confirmación: título H3 + enlace discreto inferior */
+.hbp-confirm-title {
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: #ffffff;
+  margin-bottom: 6px;
+}
+
+.hbp-back-link {
+  display: inline-block;
+  margin-top: 16px;
+  padding: 6px 12px;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+  transition: color var(--transition-fast);
+}
+
+.hbp-back-link:hover {
+  color: #ffffff;
+}
+
+@media (max-width: 960px) {
+  .spc-body,
+  .single-plan-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .footer-top.footer-top-landing {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .local-hero-section {
+    padding: 72px 0 54px 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .hbp-days-meta-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .agenda-modal-dialog.is-step-confirmed {
+    padding-top: 52px;
+  }
+
+  .hbp-confirm-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,7 +1,11 @@
 /**
- * HEAD BRAND PARTNER — Widget de Turnero de Llamadas en 4 Pasos (Estilo Vadón)
- * Reutilizable tanto embebido en página (presencia-local.html) como dentro de #agendaModal.
- * Pasos: 1. Motivo (20–30 min) → 2. Día y horario → 3. Tus datos → 4. Confirmación
+ * HEAD BRAND PARTNER — Widget de Turnero Online (Presencia Local 3 pasos / Home General 4 pasos)
+ * - Modo 'presencia-local': saltea selección de motivo (Demo Presencia Local 20 min pre-asignado)
+ *   1. Día y hora → 2. Tus datos → 3. Listo
+ * - Modo 'general' (Home de la agencia):
+ *   1. Motivo → 2. Día y hora → 3. Tus datos → 4. Listo
+ * - Bloquea feriados nacionales de Argentina y garantiza anticipación mínima de 2-3 horas
+ * - Oculta selector de asesor para tráfico frío (solo visible en links de referidos ?asesor= / ?ref=)
  */
 
 class HbpBookingWidget {
@@ -9,22 +13,46 @@ class HbpBookingWidget {
     this.root = rootEl;
     this.store = window.hbpAgendaStore;
     this.instanceId = options.instanceId || ('hbpW' + Math.floor(Math.random() * 10000));
+    this.mode = options.mode === 'presencia-local' ? 'presencia-local' : 'general';
+    this.isPresenciaLocal = this.mode === 'presencia-local';
     this.defaultServiceId = options.defaultServiceId || 'demo-presencia-local';
+    this.onStepChange = typeof options.onStepChange === 'function' ? options.onStepChange : null;
+    this.onClose = typeof options.onClose === 'function' ? options.onClose : null;
 
-    this.step = 1;
+    // Etapas según el modo
+    this.stages = this.isPresenciaLocal
+      ? ['datetime', 'details', 'confirm']
+      : ['service', 'datetime', 'details', 'confirm'];
+
+    this.stepIndex = 0; // índice 0-based en this.stages
     this.selectedServiceId = this.defaultServiceId;
+
+    // Selector de asesor: oculto por defecto para tráfico frío, visible solo con ?asesor= o ?ref=
+    const urlParams = new URLSearchParams(window.location.search);
+    const paramAdvisor = (urlParams.get('asesor') || '').trim();
+    const hasReferralParam = Boolean(paramAdvisor || urlParams.get('ref'));
+    this.showAdvisorSelector = Boolean(options.showAdvisorSelector || hasReferralParam);
+
     const cfg = this.store.getConfig();
-    this.selectedAdvisor = (cfg.advisors && cfg.advisors[0]) || 'Primer asesor disponible';
+    const advisors = Array.isArray(cfg.advisors) && cfg.advisors.length
+      ? cfg.advisors
+      : ['Primer asesor disponible', 'Emiliano', 'Diego'];
+    const matchedAdv = paramAdvisor
+      ? advisors.find(a => a.toLowerCase() === paramAdvisor.toLowerCase())
+      : null;
+    this.selectedAdvisor = matchedAdv || advisors[0] || 'Primer asesor disponible';
+
     this.selectedDateStr = null;
     this.selectedTimeSlot = null;
 
-    // Paso 3 (persistente al volver atrás)
+    // Datos del formulario (persistentes al volver atrás)
     this.clientName = '';
     this.businessName = '';
     this.clientPhone = '';
     this.clientEmail = '';
-    this.googleProfile = '';
-    this.instagram = '';
+    this.socialOrGoogle = '';
+    this.touchedFields = {};
+    this.attemptedSubmit = false;
     this.isSubmitting = false;
     this.lastCreatedBooking = null;
 
@@ -45,37 +73,82 @@ class HbpBookingWidget {
     this.dayNamesShortLower = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 
     this.mountShell();
+    if (this.getCurrentStage() === 'datetime') {
+      this.ensureDefaultAvailableDate();
+    }
     this.render();
 
     // Sincronizar disponibilidad real del servidor PHP y cambios locales entre pestañas
     this.store.syncPublicFromServer().then((ok) => {
-      if (ok && this.step !== 4) {
-        if (this.step === 2) this.ensureDefaultAvailableDate();
+      if (ok && this.getCurrentStage() !== 'confirm') {
+        if (this.getCurrentStage() === 'datetime') this.ensureDefaultAvailableDate();
         this.render();
       }
     });
 
     window.addEventListener('storage', () => {
-      if (this.step === 2) {
+      const stage = this.getCurrentStage();
+      if (stage === 'datetime') {
         this.ensureDefaultAvailableDate();
         this.render();
-      } else if (this.step === 3 && this.selectedDateStr && this.selectedTimeSlot && this.store.isSlotBooked(this.selectedDateStr, this.selectedTimeSlot)) {
+      } else if (
+        stage === 'details'
+        && this.selectedDateStr
+        && this.selectedTimeSlot
+        && this.store.isSlotBooked(this.selectedDateStr, this.selectedTimeSlot)
+      ) {
         this.selectedTimeSlot = null;
-        this.step = 2;
+        this.stepIndex = this.stages.indexOf('datetime');
         this.ensureDefaultAvailableDate();
         this.render();
       }
     });
   }
 
+  getCurrentStage() {
+    return this.stages[this.stepIndex] || this.stages[0];
+  }
+
+  getTotalSteps() {
+    return this.stages.length;
+  }
+
+  get step() {
+    return this.stepIndex + 1;
+  }
+
+  set step(val) {
+    const idx = Math.max(0, Math.min(this.stages.length - 1, Number(val) - 1));
+    this.stepIndex = idx;
+  }
+
+  resetToStart() {
+    this.stepIndex = 0;
+    this.selectedTimeSlot = null;
+    this.attemptedSubmit = false;
+    this.touchedFields = {};
+    this.lastCreatedBooking = null;
+    if (this.getCurrentStage() === 'datetime') {
+      this.ensureDefaultAvailableDate();
+    }
+    this.render();
+  }
+
   resetToStep(stepNum = 1) {
     this.step = stepNum;
-    if (stepNum === 2) this.ensureDefaultAvailableDate();
+    if (this.getCurrentStage() === 'datetime') {
+      this.ensureDefaultAvailableDate();
+    }
     this.render();
   }
 
   getSelectedService() {
     const active = this.store.getActiveCallTypes();
+    if (this.isPresenciaLocal) {
+      const demo = active.find(s => s.id === 'demo-presencia-local')
+        || this.store.getAllCallTypes().find(s => s.id === 'demo-presencia-local');
+      if (demo) return demo;
+    }
     return active.find(s => s.id === this.selectedServiceId) || active[0];
   }
 
@@ -83,10 +156,12 @@ class HbpBookingWidget {
     const cfg = this.store.getConfig();
     if (this.store.isDateBlocked(dateStr, cfg)) return [];
     const slots = this.store.getTimeSlots(cfg);
+    // Garantizar al menos 2-3 horas de anticipación (mínimo 150 min) para armar la propuesta previa
+    const minLeadFloor = this.isPresenciaLocal ? 150 : 120;
     return slots.filter(
       t => !this.store.isSlotBooked(dateStr, t)
         && !this.store.isSlotBlocked(dateStr, t, cfg)
-        && !this.store.isSlotPast(dateStr, t)
+        && !this.store.isSlotPast(dateStr, t, minLeadFloor)
     );
   }
 
@@ -137,11 +212,12 @@ class HbpBookingWidget {
     return days;
   }
 
-  formatDateLongEs(dateStr) {
+  formatDateLongEs(dateStr, capitalizeFirst = false) {
     if (!dateStr) return '';
     const [y, m, d] = dateStr.split('-').map(Number);
     const dt = new Date(y, m - 1, d);
-    return `${this.dayNamesFull[dt.getDay()]}, ${d} de ${this.monthNames[m - 1].toLowerCase()}`;
+    const raw = `${this.dayNamesFull[dt.getDay()]} ${d} de ${this.monthNames[m - 1].toLowerCase()}`;
+    return capitalizeFirst ? raw.charAt(0).toUpperCase() + raw.slice(1) : raw;
   }
 
   formatDateCompactEs(dateStr, timeStr) {
@@ -152,24 +228,48 @@ class HbpBookingWidget {
     return timeStr ? `${base} · ${timeStr} hs` : base;
   }
 
-  isStep3Valid() {
-    const nameOk = this.clientName.trim().length >= 2;
-    const bizOk = this.businessName.trim().length >= 2;
-    const phoneOk = this.clientPhone.replace(/\D/g, '').length >= 7;
-    const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.clientEmail.trim());
-    return nameOk && bizOk && phoneOk && emailOk;
+  getFieldErrors() {
+    const errors = {};
+    if (this.clientName.trim().length < 2) {
+      errors.name = 'Ingresá tu nombre para agendar.';
+    }
+    if (this.businessName.trim().length < 2) {
+      errors.biz = 'Contanos cómo se llama tu negocio.';
+    }
+    if (this.clientPhone.replace(/\D/g, '').length < 7) {
+      errors.phone = 'Ingresá un número de WhatsApp válido.';
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.clientEmail.trim())) {
+      errors.email = 'Ingresá un email válido para recibir el link.';
+    }
+    return errors;
+  }
+
+  isDetailsValid() {
+    return Object.keys(this.getFieldErrors()).length === 0;
   }
 
   mountShell() {
+    const stepLabels = {
+      service: 'Motivo',
+      datetime: 'Día y hora',
+      details: 'Tus datos',
+      confirm: 'Listo'
+    };
+
+    const pillsHtml = this.stages.map((stage, idx) => `
+      <button type="button" class="hbp-step-pill ${idx === 0 ? 'active' : ''}" data-step-idx="${idx}" ${idx > 0 ? 'disabled' : ''}>
+        <span class="hbp-snum">${idx + 1}</span>
+        <span class="hbp-slbl">${stepLabels[stage]}</span>
+      </button>
+    `).join('');
+
     this.root.innerHTML = `
       <div class="hbp-turnero-shell">
         <div class="hbp-stepper-bar">
-          <span class="hbp-step-caption" data-el="caption">Paso 1 de 4 · Motivo</span>
+          <span class="hbp-step-caption" data-el="caption"></span>
           <div class="hbp-stepper-pills" data-el="stepper" role="navigation" aria-label="Pasos de reserva">
-            <button type="button" class="hbp-step-pill active" data-step="1"><span class="hbp-snum">1</span><span class="hbp-slbl">Motivo</span></button>
-            <button type="button" class="hbp-step-pill" data-step="2" disabled><span class="hbp-snum">2</span><span class="hbp-slbl">Día y hora</span></button>
-            <button type="button" class="hbp-step-pill" data-step="3" disabled><span class="hbp-snum">3</span><span class="hbp-slbl">Tus datos</span></button>
-            <button type="button" class="hbp-step-pill" data-step="4" disabled><span class="hbp-snum">4</span><span class="hbp-slbl">Listo</span></button>
+            ${pillsHtml}
           </div>
         </div>
 
@@ -181,10 +281,10 @@ class HbpBookingWidget {
             <div class="hbp-docked-l2" data-el="line2"></div>
           </div>
           <div class="hbp-docked-actions">
-            <button type="button" class="btn btn-secondary btn-sm hbp-btn-back" data-el="btnBack">‹ Atrás</button>
+            <button type="button" class="btn btn-secondary btn-sm hbp-btn-back" data-el="btnBack">← Atrás</button>
             <button type="button" class="btn btn-primary btn-sm hbp-btn-next" data-el="btnNext">
-              <span data-el="btnNextText">Seguir</span>
-              <span data-el="btnNextIcon">›</span>
+              <span data-el="btnNextText">Continuar</span>
+              <span data-el="btnNextIcon">→</span>
             </button>
           </div>
         </div>
@@ -206,53 +306,80 @@ class HbpBookingWidget {
 
     this.els.stepper.querySelectorAll('.hbp-step-pill').forEach(pill => {
       pill.addEventListener('click', () => {
-        const target = Number(pill.getAttribute('data-step'));
-        if (target < this.step && this.step !== 4) {
-          this.step = target;
+        const targetIdx = Number(pill.getAttribute('data-step-idx'));
+        if (targetIdx < this.stepIndex && this.getCurrentStage() !== 'confirm') {
+          this.stepIndex = targetIdx;
+          if (this.getCurrentStage() === 'datetime') this.ensureDefaultAvailableDate();
           this.render();
         }
       });
     });
 
     this.els.btnBack.addEventListener('click', () => {
-      if (this.step > 1 && this.step < 4) {
-        this.step -= 1;
+      if (this.stepIndex > 0 && this.getCurrentStage() !== 'confirm') {
+        this.stepIndex -= 1;
+        if (this.getCurrentStage() === 'datetime') this.ensureDefaultAvailableDate();
         this.render();
       }
     });
 
     this.els.btnNext.addEventListener('click', () => {
-      if (this.step === 1) {
-        this.step = 2;
+      const stage = this.getCurrentStage();
+      if (stage === 'service') {
+        this.stepIndex += 1;
         this.ensureDefaultAvailableDate();
         this.render();
-      } else if (this.step === 2) {
+      } else if (stage === 'datetime') {
         if (!this.selectedDateStr || !this.selectedTimeSlot) return;
-        this.step = 3;
+        this.stepIndex += 1;
         this.render();
-      } else if (this.step === 3) {
-        if (!this.isStep3Valid() || this.isSubmitting) return;
+      } else if (stage === 'details') {
+        if (this.isSubmitting) return;
+        this.attemptedSubmit = true;
+        if (!this.isDetailsValid()) {
+          this.syncInlineErrors(true);
+          return;
+        }
         this.submitBooking();
       }
     });
   }
 
   updateChrome() {
-    const titles = { 1: 'Motivo', 2: 'Día y horario', 3: 'Tus datos', 4: 'Confirmación' };
-    this.els.caption.textContent = `Paso ${this.step} de 4 · ${titles[this.step]}`;
+    const stage = this.getCurrentStage();
+    const total = this.getTotalSteps();
+    const currentNum = this.stepIndex + 1;
+    const stageTitles = {
+      service: 'Motivo',
+      datetime: 'Día y horario',
+      details: 'Tus datos',
+      confirm: 'Confirmación'
+    };
+
+    this.els.caption.textContent = `Paso ${currentNum} de ${total} · ${stageTitles[stage]}`;
 
     this.els.stepper.querySelectorAll('.hbp-step-pill').forEach(pill => {
-      const n = Number(pill.getAttribute('data-step'));
+      const idx = Number(pill.getAttribute('data-step-idx'));
       const numEl = pill.querySelector('.hbp-snum');
-      const done = n < this.step;
-      const active = n === this.step;
+      const isConfirm = stage === 'confirm';
+      const done = isConfirm ? true : idx < this.stepIndex;
+      const active = !isConfirm && idx === this.stepIndex;
       pill.classList.toggle('active', active);
       pill.classList.toggle('completed', done);
-      pill.disabled = !done || this.step === 4;
-      if (numEl) numEl.textContent = done ? '✓' : String(n);
+      pill.disabled = !done || isConfirm;
+      if (numEl) numEl.textContent = done ? '✓' : String(idx + 1);
     });
 
-    if (this.step === 4) {
+    if (this.onStepChange) {
+      this.onStepChange({
+        stage,
+        step: currentNum,
+        total,
+        mode: this.mode
+      });
+    }
+
+    if (stage === 'confirm') {
       this.els.docked.style.display = 'none';
       return;
     }
@@ -266,35 +393,43 @@ class HbpBookingWidget {
     this.els.docked.style.display = 'flex';
 
     const srv = this.getSelectedService();
-    this.els.line1.innerHTML = `<strong>${this.store.escapeHtml(srv.shortName)}</strong> <span class="hbp-sep">·</span> <span>⏱ ${this.store.escapeHtml(srv.duration)}</span> <span class="hbp-sep">·</span> <span class="hbp-free-tag">Gratis</span>`;
+    this.els.line1.innerHTML = `<strong>${this.store.escapeHtml(srv.shortName)}</strong> <span class="hbp-sep">·</span> <span>${this.store.escapeHtml(srv.duration)}</span> <span class="hbp-sep">·</span> <span class="hbp-free-tag">Gratis</span>`;
+
     if (this.selectedDateStr && this.selectedTimeSlot) {
-      this.els.line2.textContent = `${this.formatDateCompactEs(this.selectedDateStr, this.selectedTimeSlot)} · ${this.selectedAdvisor}`;
+      const advSuffix = this.showAdvisorSelector ? ` · ${this.selectedAdvisor}` : '';
+      this.els.line2.textContent = `${this.formatDateCompactEs(this.selectedDateStr, this.selectedTimeSlot)}${advSuffix}`;
+    } else if (stage === 'datetime') {
+      this.els.line2.textContent = 'Elegí un horario para continuar';
     } else {
       const daysLbl = this.store.formatWorkingDaysSummary(cfg);
-      this.els.line2.textContent = `${daysLbl} de ${cfg.startHour} a ${cfg.endHour} hs · Paso ${this.step} de 4`;
+      this.els.line2.textContent = `${daysLbl} de ${cfg.startHour} a ${cfg.endHour} hs · Hora Argentina`;
     }
 
-    this.els.btnBack.style.display = this.step > 1 ? 'inline-flex' : 'none';
+    this.els.btnBack.style.display = this.stepIndex > 0 ? 'inline-flex' : 'none';
 
-    if (this.step === 1) {
+    if (stage === 'service') {
       this.els.btnNextText.textContent = 'Elegir día y hora';
-      this.els.btnNextIcon.textContent = '›';
+      this.els.btnNextIcon.textContent = '→';
       this.els.btnNext.disabled = false;
-    } else if (this.step === 2) {
-      this.els.btnNextText.textContent = 'Continuar';
-      this.els.btnNextIcon.textContent = '›';
+    } else if (stage === 'datetime') {
+      this.els.btnNextText.textContent = 'Continuar a tus datos';
+      this.els.btnNextIcon.textContent = '→';
       this.els.btnNext.disabled = !(this.selectedDateStr && this.selectedTimeSlot);
-    } else if (this.step === 3) {
-      this.els.btnNextText.textContent = this.isSubmitting ? 'Agendando...' : 'Confirmar llamada';
+    } else if (stage === 'details') {
+      this.els.btnNextText.textContent = this.isSubmitting
+        ? 'Agendando...'
+        : (this.isPresenciaLocal ? 'Confirmar mi demo' : 'Confirmar llamada');
       this.els.btnNextIcon.textContent = this.isSubmitting ? '' : '✓';
-      this.els.btnNext.disabled = !this.isStep3Valid() || this.isSubmitting;
+      this.els.btnNext.disabled = this.isSubmitting;
     }
   }
 
   render() {
     this.updateChrome();
     const cfg = this.store.getConfig();
-    if (cfg.bookingEnabled === false && this.step !== 4) {
+    const stage = this.getCurrentStage();
+
+    if (cfg.bookingEnabled === false && stage !== 'confirm') {
       const waUrl = `https://wa.me/${window.HBP_AGENDA_BRAND.whatsappRaw}?text=${encodeURIComponent('¡Hola Head Brand Partner! Quiero coordinar una llamada con el equipo.')}`;
       this.els.body.innerHTML = `
         <div class="hbp-empty-slots">
@@ -309,14 +444,14 @@ class HbpBookingWidget {
       return;
     }
 
-    if (this.step === 1) this.renderStep1();
-    else if (this.step === 2) this.renderStep2();
-    else if (this.step === 3) this.renderStep3();
-    else this.renderStep4();
+    if (stage === 'service') this.renderServiceStep();
+    else if (stage === 'datetime') this.renderDateTimeStep();
+    else if (stage === 'details') this.renderDetailsStep();
+    else this.renderConfirmStep();
   }
 
-  /* -------------------- PASO 1: MOTIVO DE LA LLAMADA (MÁX 30 MIN) -------------------- */
-  renderStep1() {
+  /* -------------------- ETAPA: MOTIVO (SOLO HOME GENERAL) -------------------- */
+  renderServiceStep() {
     const activeTypes = this.store.getActiveCallTypes();
     if (!activeTypes.some(s => s.id === this.selectedServiceId) && activeTypes[0]) {
       this.selectedServiceId = activeTypes[0].id;
@@ -341,7 +476,7 @@ class HbpBookingWidget {
     this.els.body.innerHTML = `
       <div class="hbp-step-intro">
         <h4>¿Sobre qué querés conversar?</h4>
-        <p>Reuniones ágiles de máximo 30 minutos por Google Meet o llamada. Sin compromiso.</p>
+        <p>Reuniones ágiles de máximo 30 minutos por Google Meet. Sin compromiso.</p>
       </div>
       <div class="hbp-services-list">${cardsHtml}</div>
     `;
@@ -354,25 +489,39 @@ class HbpBookingWidget {
     });
   }
 
-  /* -------------------- PASO 2: ASESOR + TIRA DE DÍAS CON LUGAR + HORARIOS 30 MIN -------------------- */
-  renderStep2() {
+  /* -------------------- ETAPA: DÍA Y HORARIO (SIN "16 LIBRES", AGRUPADO MAÑANA/TARDE) -------------------- */
+  renderDateTimeStep() {
     const prevScroll = this.els.body.querySelector('.hbp-days-strip')?.scrollLeft || 0;
     const days = this.ensureDefaultAvailableDate();
     const cfg = this.store.getConfig();
-    const advisors = Array.isArray(cfg.advisors) && cfg.advisors.length ? cfg.advisors : ['Primer asesor disponible', 'Emiliano', 'Diego'];
+    const advisors = Array.isArray(cfg.advisors) && cfg.advisors.length
+      ? cfg.advisors
+      : ['Primer asesor disponible', 'Emiliano', 'Diego'];
     if (!advisors.includes(this.selectedAdvisor)) this.selectedAdvisor = advisors[0];
 
-    const advisorsHtml = advisors.map((adv, i) => {
-      const label = i === 0 ? 'Cualquiera' : adv;
-      const badge = i === 0 ? '✦' : adv.charAt(0).toUpperCase();
-      const active = this.selectedAdvisor === adv;
-      return `
-        <button type="button" class="hbp-advisor-pill ${active ? 'active' : ''}" data-pick-adv="${this.store.escapeHtml(adv)}">
-          <span class="hbp-adv-av">${this.store.escapeHtml(badge)}</span>
-          <span>${this.store.escapeHtml(label)}</span>
-        </button>
+    let advisorBlockHtml = '';
+    if (this.showAdvisorSelector) {
+      const advisorsHtml = advisors.map((adv, i) => {
+        const label = i === 0 ? 'Cualquiera' : adv;
+        const badge = i === 0 ? '✦' : adv.charAt(0).toUpperCase();
+        const active = this.selectedAdvisor === adv;
+        return `
+          <button type="button" class="hbp-advisor-pill ${active ? 'active' : ''}" data-pick-adv="${this.store.escapeHtml(adv)}">
+            <span class="hbp-adv-av">${this.store.escapeHtml(badge)}</span>
+            <span>${this.store.escapeHtml(label)}</span>
+          </button>
+        `;
+      }).join('');
+
+      advisorBlockHtml = `
+        <div class="hbp-sub-block">
+          <div class="hbp-subhead">
+            <span class="hbp-micro-lbl">ASESOR <span class="hbp-muted">· Equipo HBP</span></span>
+          </div>
+          <div class="hbp-advisors-row">${advisorsHtml}</div>
+        </div>
       `;
-    }).join('');
+    }
 
     if (days.length === 0) {
       this.els.body.innerHTML = `
@@ -391,39 +540,50 @@ class HbpBookingWidget {
         divider = `<div class="hbp-month-divider">${d.monthLabelUpper}</div>`;
       }
       const isSel = d.dateStr === this.selectedDateStr;
-      const freeTxt = d.freeSlots.length === 1 ? '1 libre' : `${d.freeSlots.length} libres`;
       return `
         ${divider}
-        <button type="button" class="hbp-day-card ${isSel ? 'selected' : ''}" data-pick-day="${d.dateStr}">
+        <button type="button" class="hbp-day-card hbp-day-card-clean ${isSel ? 'selected' : ''}" data-pick-day="${d.dateStr}">
           <span class="hbp-day-wk">${d.dayShortUpper}</span>
           <strong class="hbp-day-num">${d.dayNum}</strong>
-          <span class="hbp-day-free">${freeTxt}</span>
         </button>
       `;
     }).join('');
 
     const currentDay = days.find(d => d.dateStr === this.selectedDateStr) || days[0];
-    const timesHtml = currentDay.freeSlots.map(t => `
-      <button type="button" class="hbp-time-pill ${this.selectedTimeSlot === t ? 'selected' : ''}" data-pick-time="${t}">
-        ${t} hs
-      </button>
-    `).join('');
+    const morningSlots = currentDay.freeSlots.filter(t => Number(t.split(':')[0]) < 13);
+    const afternoonSlots = currentDay.freeSlots.filter(t => Number(t.split(':')[0]) >= 13);
+
+    const renderSlotsGroup = (label, slotsList) => {
+      if (!slotsList.length) return '';
+      const pills = slotsList.map(t => `
+        <button type="button" class="hbp-time-pill ${this.selectedTimeSlot === t ? 'selected' : ''}" data-pick-time="${t}">
+          ${t} hs
+        </button>
+      `).join('');
+      return `
+        <div class="hbp-time-group">
+          <span class="hbp-time-group-label">${label}</span>
+          <div class="hbp-times-grid">${pills}</div>
+        </div>
+      `;
+    };
+
+    const workingDaysLabel = this.store.formatWorkingDaysSummary(cfg);
+    const daysHint = workingDaysLabel === 'Lun a Vie' ? 'Lunes a viernes' : workingDaysLabel;
 
     this.els.body.innerHTML = `
       <div class="hbp-step2-panel">
-        <div class="hbp-sub-block">
-          <div class="hbp-subhead">
-            <span class="hbp-micro-lbl">ASESOR <span class="hbp-muted">· Equipo HBP</span></span>
-          </div>
-          <div class="hbp-advisors-row">${advisorsHtml}</div>
-        </div>
+        ${advisorBlockHtml}
 
         <div class="hbp-sub-block">
-          <div class="hbp-subhead">
-            <span class="hbp-micro-lbl">ELEGÍ EL DÍA <span class="hbp-muted">· solo días con lugar</span></span>
-            <div class="hbp-strip-arrows">
-              <button type="button" class="hbp-arrow-btn" data-scroll-days="-220" aria-label="Días anteriores">‹</button>
-              <button type="button" class="hbp-arrow-btn" data-scroll-days="220" aria-label="Más días">›</button>
+          <div class="hbp-subhead hbp-subhead-days">
+            <span class="hbp-micro-lbl">ELEGÍ EL DÍA</span>
+            <div class="hbp-days-meta-right">
+              <span class="hbp-tz-hint">${this.store.escapeHtml(daysHint)} · Hora Argentina</span>
+              <div class="hbp-strip-arrows">
+                <button type="button" class="hbp-arrow-btn" data-scroll-days="-220" aria-label="Días anteriores">‹</button>
+                <button type="button" class="hbp-arrow-btn" data-scroll-days="220" aria-label="Más días">›</button>
+              </div>
             </div>
           </div>
           <div class="hbp-days-strip">${stripHtml}</div>
@@ -431,10 +591,12 @@ class HbpBookingWidget {
 
         <div class="hbp-sub-block">
           <div class="hbp-subhead">
-            <span class="hbp-micro-lbl">HORARIOS LIBRES <span class="hbp-muted">· ${this.formatDateLongEs(currentDay.dateStr)}</span></span>
-            <span class="hbp-slots-badge">${currentDay.freeSlots.length} disponibles</span>
+            <span class="hbp-micro-lbl">HORARIOS DISPONIBLES <span class="hbp-muted">· ${this.formatDateLongEs(currentDay.dateStr)}</span></span>
           </div>
-          <div class="hbp-times-grid">${timesHtml}</div>
+          <div class="hbp-time-groups-wrap">
+            ${renderSlotsGroup('Mañana', morningSlots)}
+            ${renderSlotsGroup('Tarde', afternoonSlots)}
+          </div>
         </div>
       </div>
     `;
@@ -473,25 +635,27 @@ class HbpBookingWidget {
     });
   }
 
-  /* -------------------- PASO 3: DATOS DEL CLIENTE + FICHA GOOGLE / IG -------------------- */
-  renderStep3() {
+  /* -------------------- ETAPA: TUS DATOS (5 CAMPOS CON MICRO-COPY Y VALIDACIÓN INLINE) -------------------- */
+  renderDetailsStep() {
     const esc = (s) => this.store.escapeHtml(s);
     const idP = this.instanceId;
 
     this.els.body.innerHTML = `
       <div class="hbp-step3-panel">
         <div class="hbp-precall-tip">
-          ✦ Si nos dejás tu ficha de Google o Instagram, preparamos una propuesta <strong>gratis sin compromiso de tu nueva Web</strong> antes de la llamada.
+          ✦ <strong>Llegamos preparados:</strong> si nos dejás tu Instagram o ficha de Google, armamos gratis una propuesta visual de tu nueva web antes de la llamada.
         </div>
 
         <div class="form-row">
           <div class="form-group">
             <label for="${idP}_name" class="form-label">Tu nombre y apellido *</label>
             <input type="text" id="${idP}_name" class="form-control" placeholder="Ej. Martín López" value="${esc(this.clientName)}" autocomplete="name" required>
+            <span class="hbp-field-error" data-err="name" role="alert"></span>
           </div>
           <div class="form-group">
             <label for="${idP}_biz" class="form-label">Nombre de tu negocio *</label>
-            <input type="text" id="${idP}_biz" class="form-control" placeholder="Ej. Estética Norte" value="${esc(this.businessName)}" required>
+            <input type="text" id="${idP}_biz" class="form-control" placeholder="Ej. Clima Pro Climatización" value="${esc(this.businessName)}" required>
+            <span class="hbp-field-error" data-err="biz" role="alert"></span>
           </div>
         </div>
 
@@ -499,50 +663,83 @@ class HbpBookingWidget {
           <div class="form-group">
             <label for="${idP}_phone" class="form-label">Tu WhatsApp *</label>
             <input type="tel" id="${idP}_phone" class="form-control" placeholder="Ej. 351 612-4480 (sin 0 ni 15)" value="${esc(this.clientPhone)}" autocomplete="tel" required>
+            <span class="hbp-field-hint">Te enviamos el recordatorio antes de la demo.</span>
+            <span class="hbp-field-error" data-err="phone" role="alert"></span>
           </div>
           <div class="form-group">
             <label for="${idP}_email" class="form-label">Tu Email *</label>
             <input type="email" id="${idP}_email" class="form-control" placeholder="tu@negocio.com" value="${esc(this.clientEmail)}" autocomplete="email" required>
+            <span class="hbp-field-hint">Para enviarte el link de Google Meet.</span>
+            <span class="hbp-field-error" data-err="email" role="alert"></span>
           </div>
         </div>
 
-        <div class="form-row">
-          <div class="form-group">
-            <label for="${idP}_google" class="form-label">Ficha de Google / Maps (opcional)</label>
-            <input type="text" id="${idP}_google" class="form-control" placeholder="Nombre o link en Google Maps" value="${esc(this.googleProfile)}">
-          </div>
-          <div class="form-group">
-            <label for="${idP}_ig" class="form-label">Instagram (opcional)</label>
-            <input type="text" id="${idP}_ig" class="form-control" placeholder="@tunegocio" value="${esc(this.instagram)}">
-          </div>
+        <div class="form-group hbp-full-field">
+          <label for="${idP}_social" class="form-label">Instagram o ficha de Google (opcional)</label>
+          <input type="text" id="${idP}_social" class="form-control" placeholder="Ej. @tunegocio o link de Google Maps" value="${esc(this.socialOrGoogle)}">
+          <span class="hbp-field-hint">Con esto preparamos tu propuesta web gratis.</span>
         </div>
 
         <div class="form-status" data-el="step3Err" role="alert"></div>
       </div>
     `;
 
-    const bind = (suffix, prop) => {
+    const bind = (suffix, prop, fieldKey) => {
       const el = document.getElementById(`${idP}_${suffix}`);
-      el?.addEventListener('input', (e) => {
+      if (!el) return;
+      el.addEventListener('input', (e) => {
         this[prop] = e.target.value;
+        if (fieldKey) this.syncInlineErrors(false);
         this.updateChrome();
       });
+      if (fieldKey) {
+        el.addEventListener('blur', () => {
+          this.touchedFields[fieldKey] = true;
+          this.syncInlineErrors(false);
+        });
+      }
     };
-    bind('name', 'clientName');
-    bind('biz', 'businessName');
-    bind('phone', 'clientPhone');
-    bind('email', 'clientEmail');
-    bind('google', 'googleProfile');
-    bind('ig', 'instagram');
+
+    bind('name', 'clientName', 'name');
+    bind('biz', 'businessName', 'biz');
+    bind('phone', 'clientPhone', 'phone');
+    bind('email', 'clientEmail', 'email');
+    bind('social', 'socialOrGoogle', null);
+
+    this.syncInlineErrors(false);
 
     if (!this.clientName) {
       setTimeout(() => document.getElementById(`${idP}_name`)?.focus(), 40);
     }
   }
 
+  syncInlineErrors(focusFirst = false) {
+    const errors = this.getFieldErrors();
+    const idP = this.instanceId;
+    const keys = ['name', 'biz', 'phone', 'email'];
+    let focused = false;
+
+    keys.forEach((k) => {
+      const errEl = this.els.body.querySelector(`[data-err="${k}"]`);
+      const inputEl = document.getElementById(`${idP}_${k}`);
+      const show = Boolean(errors[k] && (this.attemptedSubmit || this.touchedFields[k]));
+      if (errEl) {
+        errEl.textContent = show ? errors[k] : '';
+        errEl.classList.toggle('visible', show);
+      }
+      if (inputEl) {
+        inputEl.classList.toggle('is-invalid', show);
+        if (focusFirst && show && !focused) {
+          inputEl.focus();
+          focused = true;
+        }
+      }
+    });
+  }
+
   async submitBooking() {
     if (!this.selectedDateStr || !this.selectedTimeSlot) {
-      this.step = 2;
+      this.stepIndex = this.stages.indexOf('datetime');
       this.ensureDefaultAvailableDate();
       this.render();
       return;
@@ -551,6 +748,12 @@ class HbpBookingWidget {
     const srv = this.getSelectedService();
     this.isSubmitting = true;
     this.updateChrome();
+
+    // Separar inteligentemente el campo unificado entre Instagram y Google Profile para compatibilidad con admin/email
+    const rawSocial = this.socialOrGoogle.trim();
+    const looksLikeInstagram = rawSocial.startsWith('@') || /instagram\.com/i.test(rawSocial);
+    const instagramVal = looksLikeInstagram ? rawSocial : '';
+    const googleProfileVal = looksLikeInstagram ? '' : rawSocial;
 
     try {
       const booking = await this.store.createBooking({
@@ -565,15 +768,15 @@ class HbpBookingWidget {
         businessName: this.businessName.trim(),
         clientPhone: this.clientPhone.trim(),
         clientEmail: this.clientEmail.trim(),
-        googleProfile: this.googleProfile.trim(),
-        instagram: this.instagram.trim(),
+        googleProfile: googleProfileVal,
+        instagram: instagramVal,
         source: 'web',
         status: 'pendiente'
       });
 
       this.lastCreatedBooking = booking;
       this.isSubmitting = false;
-      this.step = 4;
+      this.stepIndex = this.stages.indexOf('confirm');
       this.render();
     } catch (err) {
       this.isSubmitting = false;
@@ -586,66 +789,79 @@ class HbpBookingWidget {
     }
   }
 
-  /* -------------------- PASO 4: CONFIRMACIÓN (CÓDIGO + WHATSAPP VERDE + CALENDAR) -------------------- */
-  renderStep4() {
+  /* -------------------- ETAPA: CONFIRMACIÓN (LIMPIA, MEET CLARO, CALENDAR + WA + VOLVER) -------------------- */
+  renderConfirmStep() {
     const b = this.lastCreatedBooking;
     if (!b) {
-      this.step = 1;
-      this.render();
+      this.resetToStart();
       return;
     }
 
     const esc = (s) => this.store.escapeHtml(s);
+    const dateLongCap = this.formatDateLongEs(b.date, true);
+    const meetingLabel = this.isPresenciaLocal
+      ? `Demo Presencia Local (${b.durationLabel} · Gratis)`
+      : `${b.serviceName} (${b.durationLabel} · Gratis)`;
+
+    const socialInfo = b.instagram || b.googleProfile || 'No informado';
     const waText =
-      `¡Hola Head Brand Partner! 👋 Agendé mi llamada desde la web:\n\n` +
+      `¡Hola Head Brand Partner! 👋 Ya reservé mi reunión desde la web y quiero recibir el link de Google Meet por acá:\n\n` +
       `🔖 *Código:* #${b.id}\n` +
-      `🎯 *Motivo:* ${b.serviceName} (${b.durationLabel})\n` +
-      `📅 *Día y hora:* ${this.store.formatDateHuman(b.date)} a las ${b.time} hs\n` +
-      `👤 *Asesor:* ${b.advisor}\n` +
+      `🎯 *Reunión:* ${meetingLabel}\n` +
+      `📅 *Día y horario:* ${dateLongCap} · ${b.time} hs\n` +
       `🏢 *Negocio:* ${b.businessName} (${b.clientName})\n` +
-      `📍 *Google:* ${b.googleProfile || 'No informado'}\n` +
-      `📸 *Instagram:* ${b.instagram || 'No informado'}`;
+      `🌐 *Instagram / Google:* ${socialInfo}`;
 
     const waUrl = `https://wa.me/${window.HBP_AGENDA_BRAND.whatsappRaw}?text=${encodeURIComponent(waText)}`;
     const calUrl = this.store.buildGoogleCalendarUrl(b);
+    const confirmTitle = this.isPresenciaLocal
+      ? '¡Tu demo ya está reservada!'
+      : '¡Tu llamada ya está reservada!';
+
+    const advisorRowHtml = this.showAdvisorSelector
+      ? `<div class="hbp-c-row"><span>Asesor</span><strong>${esc(b.advisor)}</strong></div>`
+      : '';
 
     this.els.body.innerHTML = `
       <div class="hbp-confirm-card">
-        <div class="hbp-confirm-check">✓</div>
-        <h4>¡Llamada agendada!</h4>
+        <div class="hbp-confirm-check" aria-hidden="true">✓</div>
+        <h3 class="hbp-confirm-title">${confirmTitle}</h3>
         <p class="hbp-confirm-sub">
-          Código de reserva <strong>#${esc(b.id)}</strong>. Tu horario quedó bloqueado en la agenda de Head Brand Partner.
+          Código de reserva <strong>#${esc(b.id)}</strong>. Te enviamos la invitación y el link de Google Meet a tu email.
         </p>
 
         <div class="hbp-confirm-summary">
-          <div class="hbp-c-row"><span>Motivo</span><strong>${esc(b.serviceName)} (${esc(b.durationLabel)})</strong></div>
-          <div class="hbp-c-row"><span>Día y horario</span><strong class="hbp-gold">${esc(this.store.formatDateHuman(b.date))} · ${esc(b.time)} hs</strong></div>
-          <div class="hbp-c-row"><span>Asesor</span><strong>${esc(b.advisor)}</strong></div>
+          <div class="hbp-c-row"><span>Reunión</span><strong>${esc(meetingLabel)}</strong></div>
+          <div class="hbp-c-row"><span>Día y horario</span><strong class="hbp-gold">${esc(dateLongCap)} · ${esc(b.time)} hs</strong></div>
+          <div class="hbp-c-row"><span>Modalidad</span><strong>Google Meet (te enviamos el link 15 min antes)</strong></div>
+          ${advisorRowHtml}
           <div class="hbp-c-row"><span>Negocio</span><strong>${esc(b.businessName)} (${esc(b.clientName)})</strong></div>
         </div>
 
         <div class="hbp-confirm-actions">
-          <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp btn-lg">
-            <svg viewBox="0 0 24 24"><path d="M20.52 3.48A11.9 11.9 0 0 0 12.06 0C5.45 0 .09 5.36.09 11.97c0 2.11.55 4.17 1.6 5.99L0 24l6.23-1.63a11.9 11.9 0 0 0 5.83 1.51h.01c6.61 0 11.97-5.36 11.97-11.97 0-3.2-.12-6.22-3.52-8.43zM12.06 21.88h-.01c-1.8 0-3.56-.48-5.1-1.39l-.37-.22-3.79.99 1.01-3.69-.24-.38a9.92 9.92 0 0 1-1.52-5.22c0-5.49 4.47-9.96 9.98-9.96 2.66 0 5.16 1.04 7.04 2.92a9.9 9.9 0 0 1 2.92 7.04c0 5.5-4.47 9.91-9.92 9.91z"/></svg>
-            <span>Confirmar por WhatsApp</span>
-          </a>
           <a href="${calUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-lg">
             <svg viewBox="0 0 24 24"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zm0-12H5V6h14v2z"/></svg>
             <span>Guardar en Google Calendar</span>
           </a>
-          <button type="button" class="btn btn-secondary btn-sm" data-el="btnBookAnother">
-            Agendar otra llamada
-          </button>
+          <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp btn-lg">
+            <svg viewBox="0 0 24 24"><path d="M20.52 3.48A11.9 11.9 0 0 0 12.06 0C5.45 0 .09 5.36.09 11.97c0 2.11.55 4.17 1.6 5.99L0 24l6.23-1.63a11.9 11.9 0 0 0 5.83 1.51h.01c6.61 0 11.97-5.36 11.97-11.97 0-3.2-.12-6.22-3.52-8.43zM12.06 21.88h-.01c-1.8 0-3.56-.48-5.1-1.39l-.37-.22-3.79.99 1.01-3.69-.24-.38a9.92 9.92 0 0 1-1.52-5.22c0-5.49 4.47-9.96 9.98-9.96 2.66 0 5.16 1.04 7.04 2.92a9.9 9.9 0 0 1 2.92 7.04c0 5.5-4.47 9.91-9.92 9.91z"/></svg>
+            <span>Recibir el link por WhatsApp</span>
+          </a>
         </div>
+
+        <button type="button" class="hbp-back-link" data-el="btnReturnPage">
+          Volver a la página
+        </button>
       </div>
     `;
 
-    this.els.body.querySelector('[data-el="btnBookAnother"]')?.addEventListener('click', () => {
-      this.step = 1;
-      this.selectedDateStr = null;
-      this.selectedTimeSlot = null;
-      this.lastCreatedBooking = null;
-      this.render();
+    this.els.body.querySelector('[data-el="btnReturnPage"]')?.addEventListener('click', () => {
+      if (this.onClose) {
+        this.onClose();
+      } else {
+        this.resetToStart();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     });
   }
 }

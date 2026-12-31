@@ -411,45 +411,70 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // 10. Turnero Interactivo en 4 Pasos (Estilo Vadón — Modal + Sección Embebida)
+  // 10. Turnero Interactivo (Presencia Local 3 pasos / Home General 4 pasos)
   const inlineTurneroMount = document.getElementById('inlineTurneroMount');
   const modalTurneroMount = document.getElementById('modalTurneroMount');
   const agendaModal = document.getElementById('agendaModal');
+  const agendaModalDialog = agendaModal?.querySelector('.agenda-modal-dialog');
   const openAgendaBtns = document.querySelectorAll('[data-open-agenda]');
   const closeAgendaBtn = document.getElementById('closeAgendaModal');
 
   let modalWidget = null;
+  let closeAgendaModal = () => {};
+
+  const syncModalHeaderState = (stepInfo) => {
+    if (!agendaModalDialog || !stepInfo) return;
+    agendaModalDialog.classList.toggle('is-step-compact', stepInfo.stage === 'details');
+    agendaModalDialog.classList.toggle('is-step-confirmed', stepInfo.stage === 'confirm');
+  };
+
   if (inlineTurneroMount && window.HbpBookingWidget) {
-    new window.HbpBookingWidget(inlineTurneroMount, { instanceId: 'inlineTurnero' });
-  }
-  if (modalTurneroMount && window.HbpBookingWidget) {
-    modalWidget = new window.HbpBookingWidget(modalTurneroMount, { instanceId: 'modalTurnero' });
+    const inlineMode = inlineTurneroMount.getAttribute('data-turnero-mode') || 'general';
+    new window.HbpBookingWidget(inlineTurneroMount, {
+      instanceId: 'inlineTurnero',
+      mode: inlineMode
+    });
   }
 
   if (agendaModal) {
     let lastFocusedTrigger = null;
 
-    const openAgendaModal = (triggerEl) => {
-      lastFocusedTrigger = triggerEl || document.activeElement;
-      closeMobileMenu();
-      if (modalWidget && modalWidget.step === 4) {
-        modalWidget.resetToStep(1);
-      } else if (modalWidget) {
-        modalWidget.store.syncPublicFromServer().then(() => modalWidget.render());
-      }
-      agendaModal.classList.add('open');
-      agendaModal.setAttribute('aria-hidden', 'false');
-      document.body.classList.add('modal-open');
-      closeAgendaBtn?.focus();
-    };
-
-    const closeAgendaModal = () => {
+    closeAgendaModal = () => {
       agendaModal.classList.remove('open');
       agendaModal.setAttribute('aria-hidden', 'true');
       document.body.classList.remove('modal-open');
       if (lastFocusedTrigger && typeof lastFocusedTrigger.focus === 'function') {
         lastFocusedTrigger.focus();
       }
+    };
+
+    if (modalTurneroMount && window.HbpBookingWidget) {
+      const modalMode = modalTurneroMount.getAttribute('data-turnero-mode') || 'general';
+      modalWidget = new window.HbpBookingWidget(modalTurneroMount, {
+        instanceId: 'modalTurnero',
+        mode: modalMode,
+        onStepChange: syncModalHeaderState,
+        onClose: closeAgendaModal
+      });
+    }
+
+    const openAgendaModal = (triggerEl) => {
+      lastFocusedTrigger = triggerEl || document.activeElement;
+      closeMobileMenu();
+      if (modalWidget && modalWidget.getCurrentStage() === 'confirm') {
+        modalWidget.resetToStart();
+      } else if (modalWidget) {
+        modalWidget.store.syncPublicFromServer().then(() => {
+          if (modalWidget.getCurrentStage() === 'datetime') {
+            modalWidget.ensureDefaultAvailableDate();
+          }
+          modalWidget.render();
+        });
+      }
+      agendaModal.classList.add('open');
+      agendaModal.setAttribute('aria-hidden', 'false');
+      document.body.classList.add('modal-open');
+      closeAgendaBtn?.focus();
     };
 
     openAgendaBtns.forEach(btn => {

@@ -72,6 +72,47 @@ const HBP_STORAGE_KEYS = {
   AUTH_LOCK: 'hbp_agenda_auth_lock_v1'
 };
 
+// Feriados nacionales fijos de Argentina (MM-DD)
+const HBP_ARG_FIXED_HOLIDAYS = {
+  '01-01': 'Año Nuevo',
+  '03-24': 'Día Nacional de la Memoria',
+  '04-02': 'Día del Veterano y de los Caídos en Malvinas',
+  '05-01': 'Día del Trabajador',
+  '05-25': 'Día de la Revolución de Mayo',
+  '06-20': 'Paso a la Inmortalidad del Gral. Belgrano',
+  '07-09': 'Día de la Independencia',
+  '12-08': 'Inmaculada Concepción de María',
+  '12-25': 'Navidad'
+};
+
+// Feriados nacionales trasladables y móviles de Argentina (YYYY-MM-DD)
+const HBP_ARG_MOVABLE_HOLIDAYS = {
+  // 2026
+  '2026-02-16': 'Carnaval',
+  '2026-02-17': 'Carnaval',
+  '2026-04-03': 'Viernes Santo',
+  '2026-06-15': 'Paso a la Inmortalidad del Gral. Güemes',
+  '2026-08-17': 'Paso a la Inmortalidad del Gral. San Martín',
+  '2026-10-12': 'Día del Respeto a la Diversidad Cultural',
+  '2026-11-23': 'Día de la Soberanía Nacional',
+  // 2027
+  '2027-02-08': 'Carnaval',
+  '2027-02-09': 'Carnaval',
+  '2027-03-26': 'Viernes Santo',
+  '2027-06-17': 'Paso a la Inmortalidad del Gral. Güemes',
+  '2027-08-16': 'Paso a la Inmortalidad del Gral. San Martín',
+  '2027-10-11': 'Día del Respeto a la Diversidad Cultural',
+  '2027-11-22': 'Día de la Soberanía Nacional',
+  // 2028
+  '2028-02-28': 'Carnaval',
+  '2028-02-29': 'Carnaval',
+  '2028-04-14': 'Viernes Santo',
+  '2028-06-17': 'Paso a la Inmortalidad del Gral. Güemes',
+  '2028-08-21': 'Paso a la Inmortalidad del Gral. San Martín',
+  '2028-10-16': 'Día del Respeto a la Diversidad Cultural',
+  '2028-11-20': 'Día de la Soberanía Nacional'
+};
+
 /**
  * SHA-256 puro en JavaScript (UTF-8) para verificar claves de forma idéntica en HTTPS, HTTP y file://
  */
@@ -200,10 +241,23 @@ class HbpAgendaStore {
   getNextWeekdayIso(offsetDays = 1) {
     const d = new Date();
     d.setDate(d.getDate() + offsetDays);
-    while (d.getDay() === 0 || d.getDay() === 6) {
+    let safety = 0;
+    while ((d.getDay() === 0 || d.getDay() === 6 || this.isNationalHoliday(this.formatDateIso(d))) && safety < 20) {
       d.setDate(d.getDate() + 1);
+      safety++;
     }
     return this.formatDateIso(d);
+  }
+
+  getNationalHolidayName(dateStr) {
+    if (!dateStr || typeof dateStr !== 'string') return '';
+    if (HBP_ARG_MOVABLE_HOLIDAYS[dateStr]) return HBP_ARG_MOVABLE_HOLIDAYS[dateStr];
+    const mmdd = dateStr.slice(5);
+    return HBP_ARG_FIXED_HOLIDAYS[mmdd] || '';
+  }
+
+  isNationalHoliday(dateStr) {
+    return Boolean(this.getNationalHolidayName(dateStr));
   }
 
   formatDateHuman(dateStr) {
@@ -227,7 +281,7 @@ class HbpAgendaStore {
       breakStartHour: 13,
       breakEndHour: 14,
       slotMinutes: 30,
-      minLeadMinutes: 30,
+      minLeadMinutes: 180,
       horizonDays: 30,
       workingDays: [1, 2, 3, 4, 5],
       allowSaturday: false,
@@ -374,11 +428,14 @@ class HbpAgendaStore {
   }
 
   isDateBlocked(dateStr, config = null) {
+    if (this.isNationalHoliday(dateStr)) return true;
     const cfg = config || this.getConfig();
     return (cfg.blockedDates || []).some(bd => (typeof bd === 'string' ? bd : bd.date) === dateStr);
   }
 
   getBlockedDateReason(dateStr, config = null) {
+    const holiday = this.getNationalHolidayName(dateStr);
+    if (holiday) return `Feriado nacional (${holiday})`;
     const cfg = config || this.getConfig();
     const found = (cfg.blockedDates || []).find(bd => (typeof bd === 'string' ? bd : bd.date) === dateStr);
     if (!found) return '';
@@ -447,9 +504,10 @@ class HbpAgendaStore {
     );
   }
 
-  isSlotPast(dateStr, timeStr) {
+  isSlotPast(dateStr, timeStr, minLeadOverride = null) {
     const cfg = this.getConfig();
-    const leadMin = Number.isFinite(Number(cfg.minLeadMinutes)) ? Number(cfg.minLeadMinutes) : 30;
+    const cfgLead = Number.isFinite(Number(cfg.minLeadMinutes)) ? Number(cfg.minLeadMinutes) : 180;
+    const leadMin = Number.isFinite(Number(minLeadOverride)) ? Math.max(cfgLead, Number(minLeadOverride)) : cfgLead;
     const [y, m, d] = dateStr.split('-').map(Number);
     const [h, min] = timeStr.split(':').map(Number);
     const slotDt = new Date(y, m - 1, d, h, min, 0, 0);

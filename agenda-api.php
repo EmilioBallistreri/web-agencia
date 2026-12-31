@@ -61,6 +61,21 @@ function defaultCallTypes() {
     ];
 }
 
+function isArgentinaNationalHoliday($dateStr) {
+    $fixed = [
+        '01-01', '03-24', '04-02', '05-01', '05-25',
+        '06-20', '07-09', '12-08', '12-25'
+    ];
+    $movable = [
+        '2026-02-16', '2026-02-17', '2026-04-03', '2026-06-15', '2026-08-17', '2026-10-12', '2026-11-23',
+        '2027-02-08', '2027-02-09', '2027-03-26', '2027-06-17', '2027-08-16', '2027-10-11', '2027-11-22',
+        '2028-02-28', '2028-02-29', '2028-04-14', '2028-06-17', '2028-08-21', '2028-10-16', '2028-11-20'
+    ];
+    if (in_array($dateStr, $movable, true)) return true;
+    $mmdd = substr((string)$dateStr, 5);
+    return in_array($mmdd, $fixed, true);
+}
+
 function defaultState() {
     return [
         'config' => [
@@ -72,7 +87,7 @@ function defaultState() {
             'breakStartHour' => 13,
             'breakEndHour' => 14,
             'slotMinutes' => 30,
-            'minLeadMinutes' => 30,
+            'minLeadMinutes' => 180,
             'horizonDays' => 30,
             'workingDays' => [1, 2, 3, 4, 5],
             'allowSaturday' => false,
@@ -368,8 +383,13 @@ if ($postAction === 'create_booking') {
         exit;
     }
 
-    // Verificar si la fecha o el bloque horario están bloqueados manualmente por el administrador
+    // Verificar feriados nacionales y si la fecha o el bloque horario están bloqueados
     if ($source === 'web') {
+        if (isArgentinaNationalHoliday($date)) {
+            http_response_code(409);
+            echo json_encode(['success' => false, 'message' => 'Esa fecha corresponde a un feriado nacional y no está disponible. Elegí otro día.']);
+            exit;
+        }
         foreach ($state['config']['blockedDates'] as $bd) {
             $bdDate = is_array($bd) ? ($bd['date'] ?? '') : (string)$bd;
             if ($bdDate === $date) {
@@ -553,7 +573,7 @@ if ($postAction === 'save_config') {
     }
     if (isset($cfg['minLeadMinutes'])) {
         $ml = (int)$cfg['minLeadMinutes'];
-        $state['config']['minLeadMinutes'] = in_array($ml, [0, 30, 60, 120, 240, 1440], true) ? $ml : 30;
+        $state['config']['minLeadMinutes'] = in_array($ml, [0, 30, 60, 120, 180, 240, 1440], true) ? $ml : 180;
     }
     if (isset($cfg['horizonDays'])) {
         $state['config']['horizonDays'] = max(7, min(60, (int)$cfg['horizonDays']));
