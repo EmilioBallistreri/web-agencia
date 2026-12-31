@@ -5,8 +5,9 @@
  * Envía las consultas a: cuentas@headbrandpartner.com.ar
  */
 
-// Encabezado de respuesta JSON
+// Encabezados de respuesta JSON sin caché
 header('Content-Type: application/json; charset=UTF-8');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
 // 1. Permitir únicamente solicitudes POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -14,6 +15,32 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     echo json_encode([
         'success' => false,
         'message' => 'Método no permitido. Solo se aceptan solicitudes POST.'
+    ]);
+    exit;
+}
+
+// 1b. Rate limit básico anti-spam por IP (máx. 6 envíos cada 10 minutos)
+$dataDir = __DIR__ . '/data';
+if (!is_dir($dataDir)) {
+    @mkdir($dataDir, 0755, true);
+}
+$rateFile = $dataDir . '/contact-limits.json';
+$ipKey = hash('sha256', 'contact::' . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
+$nowTs = time();
+$rateWindow = 600;
+$rateData = [];
+if (file_exists($rateFile)) {
+    $parsedRate = json_decode((string)@file_get_contents($rateFile), true);
+    if (is_array($parsedRate)) $rateData = $parsedRate;
+}
+$recentHits = isset($rateData[$ipKey]) && is_array($rateData[$ipKey])
+    ? array_values(array_filter($rateData[$ipKey], function($ts) use ($nowTs, $rateWindow) { return ($nowTs - (int)$ts) < $rateWindow; }))
+    : [];
+if (count($recentHits) >= 6) {
+    http_response_code(429);
+    echo json_encode([
+        'success' => false,
+        'message' => 'Recibimos varias consultas seguidas desde tu conexión. Esperá unos minutos o escribinos por WhatsApp.'
     ]);
     exit;
 }
@@ -27,13 +54,16 @@ if (!empty($_POST['_gotcha'])) {
     exit;
 }
 
-// 3. Capturar y sanitizar datos recibidos
-$name    = isset($_POST['name']) ? trim(strip_tags($_POST['name'])) : '';
-$company = isset($_POST['company']) ? trim(strip_tags($_POST['company'])) : '';
-$email   = isset($_POST['email']) ? trim(filter_var($_POST['email'], FILTER_SANITIZE_EMAIL)) : '';
-$phone   = isset($_POST['phone']) ? trim(strip_tags($_POST['phone'])) : '';
-$service = isset($_POST['service']) ? trim(strip_tags($_POST['service'])) : '';
-$message = isset($_POST['message']) ? trim(strip_tags($_POST['message'])) : '';
+// 3. Capturar, sanitizar y acotar longitud de datos recibidos
+$cut = function($s, $max) {
+    return function_exists('mb_substr') ? mb_substr($s, 0, $max, 'UTF-8') : substr($s, 0, $max);
+};
+$name    = isset($_POST['name']) ? $cut(trim(strip_tags($_POST['name'])), 120) : '';
+$company = isset($_POST['company']) ? $cut(trim(strip_tags($_POST['company'])), 140) : '';
+$email   = isset($_POST['email']) ? $cut(trim(filter_var($_POST['email'], FILTER_SANITIZE_EMAIL)), 140) : '';
+$phone   = isset($_POST['phone']) ? $cut(trim(strip_tags($_POST['phone'])), 40) : '';
+$service = isset($_POST['service']) ? $cut(trim(strip_tags($_POST['service'])), 120) : '';
+$message = isset($_POST['message']) ? $cut(trim(strip_tags($_POST['message'])), 2000) : '';
 
 // 4. Validar campos obligatorios
 if (empty($name) || empty($company) || empty($email) || empty($phone) || empty($service) || empty($message)) {
@@ -68,7 +98,11 @@ $subject = 'Nueva Consulta Web: ' . $name . ' (' . $company . ') - ' . $service;
 
 // 8. Construcción del diseño HTML del correo
 $date = date('d/m/Y H:i');
-$cleanPhoneDigits = preg_replace('/[^0-9]/', '', $phone);
+$cleanPhoneDigits = ltrim(preg_replace('/[^0-9]/', '', $phone), '0');
+$waTargetPhone = '';
+if (strlen($cleanPhoneDigits) >= 7) {
+    $waTargetPhone = (strpos($cleanPhoneDigits, '54') === 0) ? $cleanPhoneDigits : ('549' . $cleanPhoneDigits);
+}
 
 $emailBody = '
 <!DOCTYPE html>
@@ -129,7 +163,7 @@ $emailBody = '
 
       <div class="cta-actions">
         <a href="mailto:' . htmlspecialchars($email, ENT_QUOTES, 'UTF-8') . '" class="btn-action btn-mail">Responder por Email</a>
-        ' . (!empty($cleanPhoneDigits) ? '<a href="https://wa.me/' . $cleanPhoneDigits . '" class="btn-action btn-wa">Contactar por WhatsApp</a>' : '') . '
+        ' . (!empty($waTargetPhone) ? '<a href="https://wa.me/' . $waTargetPhone . '" class="btn-action btn-wa">Contactar por WhatsApp</a>' : '') . '
       </div>
     </div>
     <div class="footer">
@@ -155,6 +189,9 @@ $encodedSubject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
 $mailSuccess = @mail($to, $encodedSubject, $emailBody, implode("\r\n", $headers));
 
 if ($mailSuccess) {
+    $recentHits[] = $nowTs;
+    $rateData[$ipKey] = $recentHits;
+    @file_put_contents($rateFile, json_encode($rateData), LOCK_EX);
     echo json_encode([
         'success' => true,
         'message' => '¡Excelente, ' . $name . '! Hemos recibido tu consulta sobre "' . $service . '". Nos pondremos en contacto contigo a la brevedad.'

@@ -10,6 +10,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const scrollThreshold = 40;
 
   const handleScrollHeader = () => {
+    if (!siteHeader) return;
     if (window.scrollY > scrollThreshold) {
       siteHeader.classList.add('scrolled');
     } else {
@@ -211,6 +212,10 @@ document.addEventListener('DOMContentLoaded', () => {
           body: formData
         });
 
+        const contentType = response.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+          throw new Error('non-json-response');
+        }
         const result = await response.json();
 
         if (response.ok && result.success) {
@@ -220,9 +225,14 @@ document.addEventListener('DOMContentLoaded', () => {
           showStatus(result.message || 'No fue posible enviar tu consulta en este momento.', 'error');
         }
       } catch (err) {
-        // En caso de probar localmente en la PC (sin servidor PHP activo) o error de conexión
         console.warn('Error en la comunicación con enviar.php:', err);
-        showStatus('Aviso: Para enviar correos reales, el sitio debe estar alojado en el servidor de DonWeb (o con un entorno PHP activo). También podés enviarnos tu consulta directamente por WhatsApp.', 'error');
+        const isLocalPreview = window.location.protocol === 'file:';
+        showStatus(
+          isLocalPreview
+            ? 'Aviso: Para enviar correos reales, el sitio debe estar alojado en el servidor PHP. También podés enviarnos tu consulta directamente por WhatsApp.'
+            : 'No pudimos conectar con el servidor de correo en este momento. Por favor escribinos directamente por WhatsApp o a cuentas@headbrandpartner.com.ar.',
+          'error'
+        );
       } finally {
         submitBtn.disabled = false;
         submitBtn.innerHTML = originalBtnHtml;
@@ -237,119 +247,7 @@ document.addEventListener('DOMContentLoaded', () => {
     formStatusMsg.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
-  // 7. Interactive Device Showcase (Laptop + Smartphone synced live preview)
-  const deviceShowcase = document.getElementById('deviceShowcase');
-  if (deviceShowcase) {
-    const modeBtns = deviceShowcase.querySelectorAll('.showcase-mode-btn');
-    const laptopSlides = deviceShowcase.querySelectorAll('.laptop-slide');
-    const phoneSlides = deviceShowcase.querySelectorAll('.phone-slide');
-    const progressFill = document.getElementById('showcaseProgressFill');
-    const toastTitle = document.getElementById('toastTitle');
-    const toastMeta = document.getElementById('toastMeta');
-    const toastStatus = document.getElementById('toastStatus');
-
-    const toastContent = [
-      {
-        title: 'Gabriel Rojas',
-        meta: 'Jueves 16 de diciembre · 12:30 a 13:30',
-        status: 'Turno Reservado'
-      },
-      {
-        title: 'Nueva Reseña 5 ★',
-        meta: 'Perfil Google Maps · Display Activo',
-        status: 'Reputación Verificada'
-      },
-      {
-        title: 'Web + Instagram',
-        meta: 'Diseño customizado · Actualización Mensual',
-        status: 'Presencia Optimizada'
-      }
-    ];
-
-    const SLIDE_DURATION = 5500;
-    let currentSlide = 0;
-    let autoPlayTimer = null;
-    let isHovered = false;
-
-    const restartProgressBar = () => {
-      if (!progressFill) return;
-      progressFill.style.transition = 'none';
-      progressFill.style.width = '0%';
-      // Force reflow so transition restarts cleanly
-      void progressFill.offsetWidth;
-      if (!isHovered) {
-        progressFill.style.transition = `width ${SLIDE_DURATION}ms linear`;
-        progressFill.style.width = '100%';
-      }
-    };
-
-    const setActiveSlide = (index) => {
-      currentSlide = index % modeBtns.length;
-
-      modeBtns.forEach((btn, i) => {
-        const isActive = i === currentSlide;
-        btn.classList.toggle('active', isActive);
-        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
-      });
-
-      laptopSlides.forEach((slide, i) => {
-        slide.classList.toggle('active', i === currentSlide);
-      });
-
-      phoneSlides.forEach((slide, i) => {
-        slide.classList.toggle('active', i === currentSlide);
-      });
-
-      const info = toastContent[currentSlide];
-      if (info && toastTitle && toastMeta && toastStatus) {
-        toastTitle.textContent = info.title;
-        toastMeta.textContent = info.meta;
-        toastStatus.textContent = info.status;
-      }
-
-      restartProgressBar();
-    };
-
-    const startAutoPlay = () => {
-      clearInterval(autoPlayTimer);
-      restartProgressBar();
-      autoPlayTimer = setInterval(() => {
-        if (!isHovered) {
-          setActiveSlide(currentSlide + 1);
-        }
-      }, SLIDE_DURATION);
-    };
-
-    modeBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = parseInt(btn.getAttribute('data-demo-slide'), 10);
-        if (!Number.isNaN(idx)) {
-          setActiveSlide(idx);
-          startAutoPlay();
-        }
-      });
-    });
-
-    deviceShowcase.addEventListener('mouseenter', () => {
-      isHovered = true;
-      clearInterval(autoPlayTimer);
-      if (progressFill) {
-        const computedWidth = window.getComputedStyle(progressFill).width;
-        progressFill.style.transition = 'none';
-        progressFill.style.width = computedWidth;
-      }
-    });
-
-    deviceShowcase.addEventListener('mouseleave', () => {
-      isHovered = false;
-      startAutoPlay();
-    });
-
-    setActiveSlide(0);
-    startAutoPlay();
-  }
-
-  // 8. Rubros Filter Tabs on Presencia Local Landing Page
+  // 7. Rubros Filter Tabs on Presencia Local Landing Page
   const rubroTabBtns = document.querySelectorAll('[data-rubro-tab]');
   const rubroGroups = document.querySelectorAll('[data-rubro-group]');
 

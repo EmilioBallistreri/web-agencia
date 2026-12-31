@@ -86,7 +86,8 @@ class HbpBookingWidget {
       }
     });
 
-    window.addEventListener('storage', () => {
+    const syncAcrossWidgets = () => {
+      if (!this.root || !this.root.isConnected) return;
       const stage = this.getCurrentStage();
       if (stage === 'datetime') {
         this.ensureDefaultAvailableDate();
@@ -102,7 +103,10 @@ class HbpBookingWidget {
         this.ensureDefaultAvailableDate();
         this.render();
       }
-    });
+    };
+
+    window.addEventListener('storage', syncAcrossWidgets);
+    window.addEventListener('hbp:agenda-updated', syncAcrossWidgets);
   }
 
   getCurrentStage() {
@@ -692,6 +696,12 @@ class HbpBookingWidget {
         if (fieldKey) this.syncInlineErrors(false);
         this.updateChrome();
       });
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          this.els.btnNext?.click();
+        }
+      });
       if (fieldKey) {
         el.addEventListener('blur', () => {
           this.touchedFields[fieldKey] = true;
@@ -839,11 +849,11 @@ class HbpBookingWidget {
         </div>
 
         <div class="hbp-confirm-actions">
-          <a href="${calUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-lg">
+          <a href="${esc(calUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-lg">
             <svg viewBox="0 0 24 24"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zm0-12H5V6h14v2z"/></svg>
             <span>Guardar en Google Calendar</span>
           </a>
-          <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp btn-lg">
+          <a href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp btn-lg">
             <svg viewBox="0 0 24 24"><path d="M20.52 3.48A11.9 11.9 0 0 0 12.06 0C5.45 0 .09 5.36.09 11.97c0 2.11.55 4.17 1.6 5.99L0 24l6.23-1.63a11.9 11.9 0 0 0 5.83 1.51h.01c6.61 0 11.97-5.36 11.97-11.97 0-3.2-.12-6.22-3.52-8.43zM12.06 21.88h-.01c-1.8 0-3.56-.48-5.1-1.39l-.37-.22-3.79.99 1.01-3.69-.24-.38a9.92 9.92 0 0 1-1.52-5.22c0-5.49 4.47-9.96 9.98-9.96 2.66 0 5.16 1.04 7.04 2.92a9.9 9.9 0 0 1 2.92 7.04c0 5.5-4.47 9.91-9.92 9.91z"/></svg>
             <span>Recibir el link por WhatsApp</span>
           </a>

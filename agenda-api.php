@@ -4,7 +4,8 @@
  * - Autenticación con hash SHA-256 con salt y comparación en tiempo constante (hash_equals)
  * - Nunca guarda ni devuelve la clave secreta en texto plano
  * - Protección anti fuerza bruta por IP (máx. 5 intentos fallidos cada 10 minutos)
- * - Persistencia concurrente segura con flock() en data/agenda-data.json
+ * - Persistencia atómica y transaccional con flock() en data/agenda-data.json
+ * - Validación estricta server-side de feriados, días hábiles, anticipación mínima y bloqueos
  */
 
 date_default_timezone_set('America/Argentina/Buenos_Aires');
@@ -24,6 +25,53 @@ if (!is_dir($dataDir)) {
 
 function hashSecretPin($plainPin) {
     return hash('sha256', HBP_AUTH_SALT . trim((string)$plainPin));
+}
+
+function safeSubstr($str, $maxLen) {
+    $s = trim((string)$str);
+    if (function_exists('mb_substr')) {
+        return mb_substr($s, 0, $maxLen, 'UTF-8');
+    }
+    return substr($s, 0, $maxLen);
+}
+
+function isValidIsoDate($dateStr) {
+    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', (string)$dateStr, $m)) {
+        return false;
+    }
+    return checkdate((int)$m[2], (int)$m[3], (int)$m[1]);
+}
+
+function isValidTimeSlot($timeStr) {
+    if (!preg_match('/^(\d{2}):(\d{2})$/', (string)$timeStr, $m)) {
+        return false;
+    }
+    $h = (int)$m[1];
+    $min = (int)$m[2];
+    return $h >= 0 && $h <= 23 && $min >= 0 && $min <= 59;
+}
+
+function getRequestAdminPin($input = []) {
+    if (!empty($_SERVER['HTTP_X_ADMIN_PIN'])) {
+        return trim((string)$_SERVER['HTTP_X_ADMIN_PIN']);
+    }
+    if (!empty($_SERVER['REDIRECT_HTTP_X_ADMIN_PIN'])) {
+        return trim((string)$_SERVER['REDIRECT_HTTP_X_ADMIN_PIN']);
+    }
+    if (function_exists('getallheaders')) {
+        $headers = getallheaders();
+        if (is_array($headers)) {
+            foreach ($headers as $k => $v) {
+                if (strtolower((string)$k) === 'x-admin-pin' && trim((string)$v) !== '') {
+                    return trim((string)$v);
+                }
+            }
+        }
+    }
+    if (is_array($input) && isset($input['pin'])) {
+        return trim((string)$input['pin']);
+    }
+    return '';
 }
 
 function defaultCallTypes() {
@@ -101,18 +149,11 @@ function defaultState() {
     ];
 }
 
-function readState($file) {
-    if (!file_exists($file)) {
-        $init = defaultState();
-        @file_put_contents($file, json_encode($init, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
-        return $init;
-    }
-    $raw = @file_get_contents($file);
-    $parsed = json_decode($raw, true);
-    if (!is_array($parsed)) {
-        return defaultState();
-    }
+function normalizeState($parsed) {
     $def = defaultState();
+    if (!is_array($parsed)) {
+        return $def;
+    }
     $cfg = isset($parsed['config']) && is_array($parsed['config']) ? $parsed['config'] : [];
 
     // Migración segura si existía un archivo anterior con adminPin en texto plano
@@ -142,23 +183,76 @@ function readState($file) {
     return $parsed;
 }
 
-function writeState($file, $state) {
-    if (isset($state['config']['adminPin'])) {
-        unset($state['config']['adminPin']);
+function readState($file) {
+    if (!file_exists($file)) {
+        $init = defaultState();
+        @file_put_contents($file, json_encode($init, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+        return $init;
     }
-    $fp = @fopen($file, 'c+');
-    if (!$fp) return false;
+    $fp = @fopen($file, 'rb');
+    if (!$fp) {
+        return defaultState();
+    }
+    @flock($fp, LOCK_SH);
+    $raw = stream_get_contents($fp);
+    @flock($fp, LOCK_UN);
+    fclose($fp);
+
+    $parsed = json_decode((string)$raw, true);
+    return normalizeState($parsed);
+}
+
+/**
+ * Ejecuta una lectura-modificación-escritura atómica bajo LOCK_EX para evitar condiciones de carrera.
+ * El callback recibe &$state y debe retornar ['write' => bool, 'httpCode' => int, 'response' => array, 'afterWrite' => callable|null].
+ */
+function withLockedState($file, callable $callback) {
+    $fp = @fopen($file, 'c+b');
+    if (!$fp) {
+        http_response_code(500);
+        echo json_encode(['success' => false, 'message' => 'No se pudo abrir el archivo de agenda en el servidor.']);
+        exit;
+    }
     if (!flock($fp, LOCK_EX)) {
         fclose($fp);
-        return false;
+        http_response_code(500);
+        echo json_encode(['success' => false, 'message' => 'No se pudo bloquear el archivo de agenda.']);
+        exit;
     }
-    ftruncate($fp, 0);
+
     rewind($fp);
-    fwrite($fp, json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
-    fflush($fp);
+    $raw = stream_get_contents($fp);
+    $parsed = ($raw !== '' && $raw !== false) ? json_decode($raw, true) : null;
+    $state = normalizeState($parsed);
+
+    $result = $callback($state);
+
+    if (!empty($result['write'])) {
+        unset($state['config']['adminPin']);
+        $encoded = json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+        if ($encoded === false) {
+            flock($fp, LOCK_UN);
+            fclose($fp);
+            http_response_code(500);
+            echo json_encode(['success' => false, 'message' => 'Error al serializar los datos de agenda.']);
+            exit;
+        }
+        ftruncate($fp, 0);
+        rewind($fp);
+        fwrite($fp, $encoded);
+        fflush($fp);
+    }
+
     flock($fp, LOCK_UN);
     fclose($fp);
-    return true;
+
+    if (!empty($result['afterWrite']) && is_callable($result['afterWrite'])) {
+        $result['afterWrite']();
+    }
+
+    http_response_code((int)($result['httpCode'] ?? 200));
+    echo json_encode($result['response']);
+    exit;
 }
 
 function verifySecretPin($inputPin, $state) {
@@ -254,7 +348,9 @@ function sanitizeAdminState($state) {
 
 function sendAgencyNotificationEmail($booking) {
     $to = 'cuentas@headbrandpartner.com.ar';
-    $subject = 'Nueva Llamada Agendada: ' . $booking['clientName'] . ' (' . $booking['businessName'] . ') - ' . $booking['date'] . ' ' . $booking['time'] . ' hs';
+    $cleanClient = str_replace(["\r", "\n"], '', $booking['clientName']);
+    $cleanBiz = str_replace(["\r", "\n"], '', $booking['businessName']);
+    $subject = 'Nueva Llamada Agendada: ' . $cleanClient . ' (' . $cleanBiz . ') - ' . $booking['date'] . ' ' . $booking['time'] . ' hs';
     $encodedSubject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
 
     $safeName = htmlspecialchars($booking['clientName'], ENT_QUOTES, 'UTF-8');
@@ -290,8 +386,8 @@ function sendAgencyNotificationEmail($booking) {
         'From: Agenda Head Brand Partner <cuentas@headbrandpartner.com.ar>'
     ];
     if (!empty($booking['clientEmail']) && filter_var($booking['clientEmail'], FILTER_VALIDATE_EMAIL)) {
-        $cleanName = str_replace(["\r", "\n", "<", ">"], '', $booking['clientName']);
-        $headers[] = 'Reply-To: =?UTF-8?B?' . base64_encode($cleanName) . '?= <' . $booking['clientEmail'] . '>';
+        $replyName = str_replace(["\r", "\n", "<", ">"], '', $booking['clientName']);
+        $headers[] = 'Reply-To: =?UTF-8?B?' . base64_encode($replyName) . '?= <' . $booking['clientEmail'] . '>';
     }
 
     @mail($to, $encodedSubject, $body, implode("\r\n", $headers));
@@ -299,12 +395,12 @@ function sendAgencyNotificationEmail($booking) {
 
 $method = $_SERVER['REQUEST_METHOD'];
 $action = $_GET['action'] ?? '';
-$state  = readState($dataFile);
 
 // GET: estado público (disponibilidad + config sin secretos) o estado admin (con header X-Admin-Pin)
 if ($method === 'GET') {
+    $state = readState($dataFile);
     if ($action === 'admin_state') {
-        $pin = $_SERVER['HTTP_X_ADMIN_PIN'] ?? '';
+        $pin = getRequestAdminPin();
         if (!verifySecretPin($pin, $state)) {
             http_response_code(401);
             echo json_encode(['success' => false, 'message' => 'Clave de acceso incorrecta.']);
@@ -345,6 +441,7 @@ if ($postAction === 'verify_pin') {
         exit;
     }
 
+    $state = readState($dataFile);
     $pin = trim((string)($input['pin'] ?? ''));
     if (!verifySecretPin($pin, $state)) {
         recordFailedAttempt($rateLimitFile);
@@ -358,315 +455,394 @@ if ($postAction === 'verify_pin') {
     exit;
 }
 
-// 2. Crear nueva reserva (pública o manual desde panel)
+// 1b. Obtener estado admin por POST (evita problemas cuando Apache/CGI recorta headers custom X-Admin-Pin)
+if ($postAction === 'admin_state') {
+    $state = readState($dataFile);
+    $pin = getRequestAdminPin($input);
+    if (!verifySecretPin($pin, $state)) {
+        http_response_code(401);
+        echo json_encode(['success' => false, 'message' => 'Acceso no autorizado.']);
+        exit;
+    }
+    echo json_encode(['success' => true, 'data' => sanitizeAdminState($state)]);
+    exit;
+}
+
+// 2. Crear nueva reserva (atómica bajo LOCK_EX — solo admins autenticados pueden crear reservas manuales)
 if ($postAction === 'create_booking') {
-    $source = trim((string)($input['source'] ?? 'web'));
-    if ($source === 'web' && empty($state['config']['bookingEnabled'])) {
-        http_response_code(403);
-        echo json_encode([
-            'success' => false,
-            'message' => $state['config']['pausedMessage'] ?: 'La agenda online se encuentra pausada temporalmente.'
-        ]);
-        exit;
-    }
+    $reqAdminPin = getRequestAdminPin($input);
+    $rawDate = trim((string)($input['date'] ?? ''));
+    $rawTime = trim((string)($input['time'] ?? ''));
+    $clientName = safeSubstr(strip_tags((string)($input['clientName'] ?? '')), 120);
+    $businessName = safeSubstr(strip_tags((string)($input['businessName'] ?? '')), 140);
+    $clientPhone = safeSubstr(strip_tags((string)($input['clientPhone'] ?? '')), 40);
+    $clientEmail = safeSubstr(filter_var((string)($input['clientEmail'] ?? ''), FILTER_SANITIZE_EMAIL), 140);
 
-    $date = trim((string)($input['date'] ?? ''));
-    $time = trim((string)($input['time'] ?? ''));
-    $clientName = trim(strip_tags((string)($input['clientName'] ?? '')));
-    $businessName = trim(strip_tags((string)($input['businessName'] ?? '')));
-    $clientPhone = trim(strip_tags((string)($input['clientPhone'] ?? '')));
-    $clientEmail = trim(filter_var((string)($input['clientEmail'] ?? ''), FILTER_SANITIZE_EMAIL));
-
-    if (!$date || !$time || !$clientName) {
+    if (!isValidIsoDate($rawDate) || !isValidTimeSlot($rawTime) || $clientName === '') {
         http_response_code(400);
-        echo json_encode(['success' => false, 'message' => 'Faltan datos obligatorios para agendar.']);
+        echo json_encode(['success' => false, 'message' => 'Faltan datos obligatorios o el formato de fecha/horario es inválido.']);
         exit;
     }
 
-    // Verificar feriados nacionales y si la fecha o el bloque horario están bloqueados
-    if ($source === 'web') {
-        if (isArgentinaNationalHoliday($date)) {
-            http_response_code(409);
-            echo json_encode(['success' => false, 'message' => 'Esa fecha corresponde a un feriado nacional y no está disponible. Elegí otro día.']);
-            exit;
-        }
-        foreach ($state['config']['blockedDates'] as $bd) {
-            $bdDate = is_array($bd) ? ($bd['date'] ?? '') : (string)$bd;
-            if ($bdDate === $date) {
-                http_response_code(409);
-                echo json_encode(['success' => false, 'message' => 'Esa fecha no está disponible para reservas online. Elegí otro día.']);
-                exit;
-            }
-        }
-        foreach ($state['config']['blockedSlots'] as $bs) {
-            if (($bs['date'] ?? '') === $date && ($bs['time'] ?? '') === $time) {
-                http_response_code(409);
-                echo json_encode(['success' => false, 'message' => "El horario de las {$time} hs no está disponible. Por favor elegí otro."]);
-                exit;
-            }
-        }
-    }
-
-    foreach ($state['bookings'] as $existing) {
-        if (($existing['date'] ?? '') === $date && ($existing['time'] ?? '') === $time && ($existing['status'] ?? '') !== 'cancelado') {
-            http_response_code(409);
-            echo json_encode(['success' => false, 'message' => "El horario de las {$time} hs ya fue reservado. Por favor elegí otro."]);
-            exit;
-        }
-    }
-
-    $booking = [
-        'id' => 'HBP-' . substr((string)time(), -4) . rand(10, 99),
-        'serviceId' => trim(strip_tags((string)($input['serviceId'] ?? 'demo-presencia-local'))),
-        'serviceName' => trim(strip_tags((string)($input['serviceName'] ?? 'Llamada Demo Presencia Local'))),
-        'durationMinutes' => min(30, max(15, (int)($input['durationMinutes'] ?? 20))),
-        'durationLabel' => trim(strip_tags((string)($input['durationLabel'] ?? '20 min'))),
-        'advisor' => trim(strip_tags((string)($input['advisor'] ?? 'Primer asesor disponible'))),
-        'date' => $date,
-        'time' => $time,
-        'clientName' => $clientName,
-        'businessName' => $businessName ?: 'Sin especificar',
-        'clientPhone' => $clientPhone,
-        'clientEmail' => $clientEmail,
-        'googleProfile' => trim(strip_tags((string)($input['googleProfile'] ?? ''))),
-        'instagram' => trim(strip_tags((string)($input['instagram'] ?? ''))),
-        'notes' => trim(strip_tags((string)($input['notes'] ?? ''))),
-        'source' => $source,
-        'status' => trim(strip_tags((string)($input['status'] ?? ($source === 'web' ? 'pendiente' : 'confirmado')))),
-        'createdAt' => date('c')
-    ];
-
-    $state['bookings'][] = $booking;
-    if (!writeState($dataFile, $state)) {
-        http_response_code(500);
-        echo json_encode(['success' => false, 'message' => 'No se pudo guardar la reserva en el servidor.']);
+    if ($clientEmail !== '' && !filter_var($clientEmail, FILTER_VALIDATE_EMAIL)) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'message' => 'El correo electrónico ingresado no es válido.']);
         exit;
     }
 
-    if ($source === 'web') {
-        sendAgencyNotificationEmail($booking);
-    }
+    withLockedState($dataFile, function(&$state) use ($input, $reqAdminPin, $rawDate, $rawTime, $clientName, $businessName, $clientPhone, $clientEmail) {
+        $isAdminCall = ($reqAdminPin !== '' && verifySecretPin($reqAdminPin, $state));
+        $allowedSources = ['web', 'whatsapp', 'telefono', 'instagram', 'presencial'];
+        $requestedSource = trim((string)($input['source'] ?? 'web'));
+        $source = ($isAdminCall && in_array($requestedSource, $allowedSources, true)) ? $requestedSource : 'web';
 
-    echo json_encode(['success' => true, 'booking' => $booking]);
-    exit;
+        $allowedStatuses = ['pendiente', 'confirmado', 'atendido', 'no-asistio', 'cancelado'];
+        $requestedStatus = trim((string)($input['status'] ?? 'pendiente'));
+        $status = ($isAdminCall && in_array($requestedStatus, $allowedStatuses, true)) ? $requestedStatus : 'pendiente';
+
+        if (!$isAdminCall) {
+            if (empty($state['config']['bookingEnabled'])) {
+                return [
+                    'write' => false,
+                    'httpCode' => 403,
+                    'response' => [
+                        'success' => false,
+                        'message' => $state['config']['pausedMessage'] ?: 'La agenda online se encuentra pausada temporalmente.'
+                    ]
+                ];
+            }
+
+            if (isArgentinaNationalHoliday($rawDate)) {
+                return [
+                    'write' => false,
+                    'httpCode' => 409,
+                    'response' => [
+                        'success' => false,
+                        'message' => 'Esa fecha corresponde a un feriado nacional y no está disponible. Elegí otro día.'
+                    ]
+                ];
+            }
+
+            $slotTs = strtotime($rawDate . ' ' . $rawTime . ':00');
+            if ($slotTs === false) {
+                return [
+                    'write' => false,
+                    'httpCode' => 400,
+                    'response' => ['success' => false, 'message' => 'Fecha u horario inválido.']
+                ];
+            }
+
+            $dow = (int)date('w', $slotTs);
+            $workingDays = is_array($state['config']['workingDays'] ?? null) ? $state['config']['workingDays'] : [1, 2, 3, 4, 5];
+            if (!in_array($dow, $workingDays, true)) {
+                return [
+                    'write' => false,
+                    'httpCode' => 409,
+                    'response' => ['success' => false, 'message' => 'Ese día de la semana no está habilitado para reservas. Elegí otro día.']
+                ];
+            }
+
+            $leadMinutes = max(0, (int)($state['config']['minLeadMinutes'] ?? 180));
+            if ($slotTs <= (time() + $leadMinutes * 60)) {
+                return [
+                    'write' => false,
+                    'httpCode' => 409,
+                    'response' => ['success' => false, 'message' => 'Ese horario ya pasó o requiere mayor anticipación. Por favor elegí otro.']
+                ];
+            }
+
+            foreach ($state['config']['blockedDates'] as $bd) {
+                $bdDate = is_array($bd) ? ($bd['date'] ?? '') : (string)$bd;
+                if ($bdDate === $rawDate) {
+                    return [
+                        'write' => false,
+                        'httpCode' => 409,
+                        'response' => ['success' => false, 'message' => 'Esa fecha no está disponible para reservas online. Elegí otro día.']
+                    ];
+                }
+            }
+
+            foreach ($state['config']['blockedSlots'] as $bs) {
+                if (($bs['date'] ?? '') === $rawDate && ($bs['time'] ?? '') === $rawTime) {
+                    return [
+                        'write' => false,
+                        'httpCode' => 409,
+                        'response' => ['success' => false, 'message' => "El horario de las {$rawTime} hs no está disponible. Por favor elegí otro."]
+                    ];
+                }
+            }
+        }
+
+        foreach ($state['bookings'] as $existing) {
+            if (($existing['date'] ?? '') === $rawDate && ($existing['time'] ?? '') === $rawTime && ($existing['status'] ?? '') !== 'cancelado') {
+                return [
+                    'write' => false,
+                    'httpCode' => 409,
+                    'response' => ['success' => false, 'message' => "El horario de las {$rawTime} hs ya fue reservado. Por favor elegí otro."]
+                ];
+            }
+        }
+
+        try {
+            $randSuffix = random_int(10, 99);
+        } catch (Exception $e) {
+            $randSuffix = mt_rand(10, 99);
+        }
+
+        $booking = [
+            'id' => 'HBP-' . substr((string)time(), -4) . $randSuffix,
+            'serviceId' => safeSubstr(strip_tags((string)($input['serviceId'] ?? 'demo-presencia-local')), 64),
+            'serviceName' => safeSubstr(strip_tags((string)($input['serviceName'] ?? 'Llamada Demo · Presencia Local')), 120),
+            'durationMinutes' => min(30, max(15, (int)($input['durationMinutes'] ?? 20))),
+            'durationLabel' => safeSubstr(strip_tags((string)($input['durationLabel'] ?? '20 min')), 30),
+            'advisor' => safeSubstr(strip_tags((string)($input['advisor'] ?? 'Primer asesor disponible')), 60),
+            'date' => $rawDate,
+            'time' => $rawTime,
+            'clientName' => $clientName,
+            'businessName' => $businessName !== '' ? $businessName : 'Sin especificar',
+            'clientPhone' => $clientPhone,
+            'clientEmail' => $clientEmail,
+            'googleProfile' => safeSubstr(strip_tags((string)($input['googleProfile'] ?? '')), 200),
+            'instagram' => safeSubstr(strip_tags((string)($input['instagram'] ?? '')), 120),
+            'notes' => safeSubstr(strip_tags((string)($input['notes'] ?? '')), 400),
+            'source' => $source,
+            'status' => $status,
+            'createdAt' => date('c')
+        ];
+
+        $state['bookings'][] = $booking;
+
+        return [
+            'write' => true,
+            'httpCode' => 200,
+            'response' => ['success' => true, 'booking' => $booking],
+            'afterWrite' => ($source === 'web') ? function() use ($booking) {
+                sendAgencyNotificationEmail($booking);
+            } : null
+        ];
+    });
 }
 
-// Acciones exclusivas del Administrador (requieren clave secreta válida)
-$adminPin = $_SERVER['HTTP_X_ADMIN_PIN'] ?? ($input['pin'] ?? '');
-if (!verifySecretPin($adminPin, $state)) {
-    http_response_code(401);
-    echo json_encode(['success' => false, 'message' => 'Acceso no autorizado.']);
-    exit;
-}
+// Acciones exclusivas del Administrador (atómicas bajo LOCK_EX)
+$adminPin = getRequestAdminPin($input);
 
 if ($postAction === 'update_status') {
     $id = (string)($input['id'] ?? '');
     $newStatus = (string)($input['status'] ?? '');
     $allowed = ['pendiente', 'confirmado', 'atendido', 'no-asistio', 'cancelado'];
-    if (!$id || !in_array($newStatus, $allowed, true)) {
+    if ($id === '' || !in_array($newStatus, $allowed, true)) {
         http_response_code(400);
         echo json_encode(['success' => false, 'message' => 'Estado inválido.']);
         exit;
     }
-    foreach ($state['bookings'] as &$b) {
-        if (($b['id'] ?? '') === $id) {
-            $b['status'] = $newStatus;
-            $b['updatedAt'] = date('c');
-            writeState($dataFile, $state);
-            echo json_encode(['success' => true, 'booking' => $b]);
-            exit;
+
+    withLockedState($dataFile, function(&$state) use ($adminPin, $id, $newStatus) {
+        if (!verifySecretPin($adminPin, $state)) {
+            return ['write' => false, 'httpCode' => 401, 'response' => ['success' => false, 'message' => 'Acceso no autorizado.']];
         }
-    }
-    http_response_code(404);
-    echo json_encode(['success' => false, 'message' => 'Turno no encontrado.']);
-    exit;
+        foreach ($state['bookings'] as &$b) {
+            if (($b['id'] ?? '') === $id) {
+                $b['status'] = $newStatus;
+                $b['updatedAt'] = date('c');
+                return ['write' => true, 'httpCode' => 200, 'response' => ['success' => true, 'booking' => $b]];
+            }
+        }
+        return ['write' => false, 'httpCode' => 404, 'response' => ['success' => false, 'message' => 'Turno no encontrado.']];
+    });
 }
 
 if ($postAction === 'reschedule_booking') {
     $id = (string)($input['id'] ?? '');
     $newDate = trim((string)($input['date'] ?? ''));
     $newTime = trim((string)($input['time'] ?? ''));
-    $newAdvisor = trim(strip_tags((string)($input['advisor'] ?? '')));
-    $newNotes = isset($input['notes']) ? trim(strip_tags((string)$input['notes'])) : null;
+    $newAdvisor = safeSubstr(strip_tags((string)($input['advisor'] ?? '')), 60);
+    $newNotes = isset($input['notes']) ? safeSubstr(strip_tags((string)$input['notes']), 400) : null;
 
-    if (!$id || !$newDate || !$newTime) {
+    if ($id === '' || !isValidIsoDate($newDate) || !isValidTimeSlot($newTime)) {
         http_response_code(400);
-        echo json_encode(['success' => false, 'message' => 'Faltan fecha u horario para reprogramar.']);
+        echo json_encode(['success' => false, 'message' => 'Fecha u horario inválido para reprogramar.']);
         exit;
     }
 
-    foreach ($state['bookings'] as $existing) {
-        if (($existing['id'] ?? '') !== $id && ($existing['date'] ?? '') === $newDate && ($existing['time'] ?? '') === $newTime && ($existing['status'] ?? '') !== 'cancelado') {
-            http_response_code(409);
-            echo json_encode(['success' => false, 'message' => "El horario {$newTime} hs del {$newDate} ya está ocupado."]);
-            exit;
+    withLockedState($dataFile, function(&$state) use ($adminPin, $id, $newDate, $newTime, $newAdvisor, $newNotes) {
+        if (!verifySecretPin($adminPin, $state)) {
+            return ['write' => false, 'httpCode' => 401, 'response' => ['success' => false, 'message' => 'Acceso no autorizado.']];
         }
-    }
-
-    foreach ($state['bookings'] as &$b) {
-        if (($b['id'] ?? '') === $id) {
-            $b['date'] = $newDate;
-            $b['time'] = $newTime;
-            if ($newAdvisor !== '') $b['advisor'] = $newAdvisor;
-            if ($newNotes !== null) $b['notes'] = $newNotes;
-            $b['updatedAt'] = date('c');
-            writeState($dataFile, $state);
-            echo json_encode(['success' => true, 'booking' => $b]);
-            exit;
+        foreach ($state['bookings'] as $existing) {
+            if (($existing['id'] ?? '') !== $id && ($existing['date'] ?? '') === $newDate && ($existing['time'] ?? '') === $newTime && ($existing['status'] ?? '') !== 'cancelado') {
+                return ['write' => false, 'httpCode' => 409, 'response' => ['success' => false, 'message' => "El horario {$newTime} hs del {$newDate} ya está ocupado."]];
+            }
         }
-    }
-    http_response_code(404);
-    echo json_encode(['success' => false, 'message' => 'Turno no encontrado.']);
-    exit;
+        foreach ($state['bookings'] as &$b) {
+            if (($b['id'] ?? '') === $id) {
+                $b['date'] = $newDate;
+                $b['time'] = $newTime;
+                if ($newAdvisor !== '') $b['advisor'] = $newAdvisor;
+                if ($newNotes !== null) $b['notes'] = $newNotes;
+                $b['updatedAt'] = date('c');
+                return ['write' => true, 'httpCode' => 200, 'response' => ['success' => true, 'booking' => $b]];
+            }
+        }
+        return ['write' => false, 'httpCode' => 404, 'response' => ['success' => false, 'message' => 'Turno no encontrado.']];
+    });
 }
 
 if ($postAction === 'change_pin') {
     $currentPin = trim((string)($input['currentPin'] ?? $adminPin));
     $newPin = trim((string)($input['newPin'] ?? ''));
-    if (!verifySecretPin($currentPin, $state)) {
-        http_response_code(401);
-        echo json_encode(['success' => false, 'message' => 'La clave actual no es correcta.']);
-        exit;
-    }
     if (strlen($newPin) < 8) {
         http_response_code(400);
         echo json_encode(['success' => false, 'message' => 'La nueva clave debe tener al menos 8 caracteres.']);
         exit;
     }
-    $state['config']['adminPinHash'] = hashSecretPin($newPin);
-    writeState($dataFile, $state);
-    echo json_encode(['success' => true, 'message' => 'Clave de acceso actualizada de forma segura.']);
-    exit;
+
+    withLockedState($dataFile, function(&$state) use ($currentPin, $newPin) {
+        if (!verifySecretPin($currentPin, $state)) {
+            return ['write' => false, 'httpCode' => 401, 'response' => ['success' => false, 'message' => 'La clave actual no es correcta.']];
+        }
+        $state['config']['adminPinHash'] = hashSecretPin($newPin);
+        return ['write' => true, 'httpCode' => 200, 'response' => ['success' => true, 'message' => 'Clave de acceso actualizada de forma segura.']];
+    });
 }
 
 if ($postAction === 'save_config') {
     $cfg = isset($input['config']) && is_array($input['config']) ? $input['config'] : [];
 
-    if (array_key_exists('bookingEnabled', $cfg)) {
-        $state['config']['bookingEnabled'] = (bool)$cfg['bookingEnabled'];
-    }
-    if (isset($cfg['pausedMessage'])) {
-        $msg = trim(strip_tags((string)$cfg['pausedMessage']));
-        if ($msg !== '') $state['config']['pausedMessage'] = $msg;
-    }
-
-    if (isset($cfg['startHour'])) {
-        $state['config']['startHour'] = max(7, min(14, (int)$cfg['startHour']));
-    }
-    if (isset($cfg['endHour'])) {
-        $state['config']['endHour'] = max($state['config']['startHour'] + 1, min(21, (int)$cfg['endHour']));
-    }
-
-    if (array_key_exists('breakEnabled', $cfg)) {
-        $state['config']['breakEnabled'] = (bool)$cfg['breakEnabled'];
-    }
-    if (isset($cfg['breakStartHour'])) {
-        $state['config']['breakStartHour'] = max(10, min(18, (int)$cfg['breakStartHour']));
-    }
-    if (isset($cfg['breakEndHour'])) {
-        $state['config']['breakEndHour'] = max($state['config']['breakStartHour'] + 1, min(19, (int)$cfg['breakEndHour']));
-    }
-
-    if (isset($cfg['slotMinutes'])) {
-        $sm = (int)$cfg['slotMinutes'];
-        $state['config']['slotMinutes'] = in_array($sm, [15, 20, 30], true) ? $sm : 30;
-    }
-    if (isset($cfg['minLeadMinutes'])) {
-        $ml = (int)$cfg['minLeadMinutes'];
-        $state['config']['minLeadMinutes'] = in_array($ml, [0, 30, 60, 120, 180, 240, 1440], true) ? $ml : 180;
-    }
-    if (isset($cfg['horizonDays'])) {
-        $state['config']['horizonDays'] = max(7, min(60, (int)$cfg['horizonDays']));
-    }
-
-    if (isset($cfg['workingDays']) && is_array($cfg['workingDays'])) {
-        $days = array_values(array_unique(array_filter(array_map('intval', $cfg['workingDays']), function($d) {
-            return $d >= 0 && $d <= 6;
-        })));
-        sort($days);
-        $state['config']['workingDays'] = $days;
-        $state['config']['allowSaturday'] = in_array(6, $days, true);
-    } elseif (array_key_exists('allowSaturday', $cfg)) {
-        $state['config']['allowSaturday'] = (bool)$cfg['allowSaturday'];
-        $days = $state['config']['workingDays'];
-        if ($state['config']['allowSaturday'] && !in_array(6, $days, true)) $days[] = 6;
-        if (!$state['config']['allowSaturday']) $days = array_values(array_filter($days, function($d) { return $d !== 6; }));
-        sort($days);
-        $state['config']['workingDays'] = $days;
-    }
-
-    if (isset($cfg['advisors']) && is_array($cfg['advisors'])) {
-        $cleanAdvisors = array_values(array_filter(array_map(function($a) {
-            return trim(strip_tags((string)$a));
-        }, $cfg['advisors'])));
-        if (count($cleanAdvisors) > 0) {
-            $state['config']['advisors'] = $cleanAdvisors;
+    withLockedState($dataFile, function(&$state) use ($adminPin, $cfg) {
+        if (!verifySecretPin($adminPin, $state)) {
+            return ['write' => false, 'httpCode' => 401, 'response' => ['success' => false, 'message' => 'Acceso no autorizado.']];
         }
-    }
 
-    if (isset($cfg['blockedDates']) && is_array($cfg['blockedDates'])) {
-        $cleanDates = [];
-        foreach ($cfg['blockedDates'] as $bd) {
-            $d = is_array($bd) ? trim((string)($bd['date'] ?? '')) : trim((string)$bd);
-            $r = is_array($bd) ? trim(strip_tags((string)($bd['reason'] ?? 'Día bloqueado'))) : 'Día bloqueado';
-            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) {
-                $cleanDates[$d] = ['date' => $d, 'reason' => $r ?: 'Día bloqueado'];
+        if (array_key_exists('bookingEnabled', $cfg)) {
+            $state['config']['bookingEnabled'] = (bool)$cfg['bookingEnabled'];
+        }
+        if (isset($cfg['pausedMessage'])) {
+            $msg = safeSubstr(strip_tags((string)$cfg['pausedMessage']), 300);
+            if ($msg !== '') $state['config']['pausedMessage'] = $msg;
+        }
+
+        if (isset($cfg['startHour'])) {
+            $state['config']['startHour'] = max(7, min(14, (int)$cfg['startHour']));
+        }
+        if (isset($cfg['endHour'])) {
+            $state['config']['endHour'] = max($state['config']['startHour'] + 1, min(21, (int)$cfg['endHour']));
+        }
+
+        if (array_key_exists('breakEnabled', $cfg)) {
+            $state['config']['breakEnabled'] = (bool)$cfg['breakEnabled'];
+        }
+        if (isset($cfg['breakStartHour'])) {
+            $state['config']['breakStartHour'] = max(10, min(18, (int)$cfg['breakStartHour']));
+        }
+        if (isset($cfg['breakEndHour'])) {
+            $state['config']['breakEndHour'] = max($state['config']['breakStartHour'] + 1, min(19, (int)$cfg['breakEndHour']));
+        }
+
+        if (isset($cfg['slotMinutes'])) {
+            $sm = (int)$cfg['slotMinutes'];
+            $state['config']['slotMinutes'] = in_array($sm, [15, 20, 30], true) ? $sm : 30;
+        }
+        if (isset($cfg['minLeadMinutes'])) {
+            $ml = (int)$cfg['minLeadMinutes'];
+            $state['config']['minLeadMinutes'] = in_array($ml, [0, 30, 60, 120, 180, 240, 1440], true) ? $ml : 180;
+        }
+        if (isset($cfg['horizonDays'])) {
+            $state['config']['horizonDays'] = max(7, min(60, (int)$cfg['horizonDays']));
+        }
+
+        if (isset($cfg['workingDays']) && is_array($cfg['workingDays'])) {
+            $days = array_values(array_unique(array_filter(array_map('intval', $cfg['workingDays']), function($d) {
+                return $d >= 0 && $d <= 6;
+            })));
+            sort($days);
+            if (count($days) > 0) {
+                $state['config']['workingDays'] = $days;
+                $state['config']['allowSaturday'] = in_array(6, $days, true);
+            }
+        } elseif (array_key_exists('allowSaturday', $cfg)) {
+            $state['config']['allowSaturday'] = (bool)$cfg['allowSaturday'];
+            $days = $state['config']['workingDays'];
+            if ($state['config']['allowSaturday'] && !in_array(6, $days, true)) $days[] = 6;
+            if (!$state['config']['allowSaturday']) $days = array_values(array_filter($days, function($d) { return $d !== 6; }));
+            sort($days);
+            $state['config']['workingDays'] = $days;
+        }
+
+        if (isset($cfg['advisors']) && is_array($cfg['advisors'])) {
+            $cleanAdvisors = array_values(array_filter(array_map(function($a) {
+                return safeSubstr(strip_tags((string)$a), 60);
+            }, $cfg['advisors'])));
+            if (count($cleanAdvisors) > 0) {
+                $state['config']['advisors'] = $cleanAdvisors;
             }
         }
-        ksort($cleanDates);
-        $state['config']['blockedDates'] = array_values($cleanDates);
-    }
 
-    if (isset($cfg['blockedSlots']) && is_array($cfg['blockedSlots'])) {
-        $cleanSlots = [];
-        foreach ($cfg['blockedSlots'] as $bs) {
-            if (!is_array($bs)) continue;
-            $d = trim((string)($bs['date'] ?? ''));
-            $t = trim((string)($bs['time'] ?? ''));
-            $r = trim(strip_tags((string)($bs['reason'] ?? 'Bloqueado')));
-            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) && preg_match('/^\d{2}:\d{2}$/', $t)) {
-                $cleanSlots[$d . '|' . $t] = ['date' => $d, 'time' => $t, 'reason' => $r ?: 'Bloqueado'];
+        if (isset($cfg['blockedDates']) && is_array($cfg['blockedDates'])) {
+            $cleanDates = [];
+            foreach ($cfg['blockedDates'] as $bd) {
+                $d = is_array($bd) ? trim((string)($bd['date'] ?? '')) : trim((string)$bd);
+                $r = is_array($bd) ? safeSubstr(strip_tags((string)($bd['reason'] ?? 'Día bloqueado')), 120) : 'Día bloqueado';
+                if (isValidIsoDate($d)) {
+                    $cleanDates[$d] = ['date' => $d, 'reason' => $r ?: 'Día bloqueado'];
+                }
+            }
+            ksort($cleanDates);
+            $state['config']['blockedDates'] = array_values($cleanDates);
+        }
+
+        if (isset($cfg['blockedSlots']) && is_array($cfg['blockedSlots'])) {
+            $cleanSlots = [];
+            foreach ($cfg['blockedSlots'] as $bs) {
+                if (!is_array($bs)) continue;
+                $d = trim((string)($bs['date'] ?? ''));
+                $t = trim((string)($bs['time'] ?? ''));
+                $r = safeSubstr(strip_tags((string)($bs['reason'] ?? 'Bloqueado')), 120);
+                if (isValidIsoDate($d) && isValidTimeSlot($t)) {
+                    $cleanSlots[$d . '|' . $t] = ['date' => $d, 'time' => $t, 'reason' => $r ?: 'Bloqueado'];
+                }
+            }
+            ksort($cleanSlots);
+            $state['config']['blockedSlots'] = array_values($cleanSlots);
+        }
+
+        if (isset($cfg['callTypes']) && is_array($cfg['callTypes'])) {
+            $cleanTypes = [];
+            foreach ($cfg['callTypes'] as $idx => $ct) {
+                if (!is_array($ct)) continue;
+                $name = safeSubstr(strip_tags((string)($ct['name'] ?? '')), 120);
+                if ($name === '') continue;
+                $durMin = (int)($ct['durationMinutes'] ?? 20);
+                if (!in_array($durMin, [15, 20, 30], true)) $durMin = min(30, max(15, $durMin));
+                $id = preg_replace('/[^a-z0-9\-]/', '', strtolower(trim((string)($ct['id'] ?? ''))));
+                if ($id === '') $id = 'motivo-' . ($idx + 1);
+                $shortName = safeSubstr(strip_tags((string)($ct['shortName'] ?? '')), 40);
+                if ($shortName === '') $shortName = safeSubstr($name, 28);
+                $cleanTypes[] = [
+                    'id' => $id,
+                    'name' => $name,
+                    'shortName' => $shortName,
+                    'desc' => safeSubstr(strip_tags((string)($ct['desc'] ?? '')), 220),
+                    'duration' => $durMin . ' min',
+                    'durationMinutes' => $durMin,
+                    'tag' => safeSubstr(strip_tags((string)($ct['tag'] ?? ('Gratis · ' . $durMin . ' min'))), 40),
+                    'enabled' => array_key_exists('enabled', $ct) ? (bool)$ct['enabled'] : true
+                ];
+            }
+            if (count($cleanTypes) > 0) {
+                $state['config']['callTypes'] = $cleanTypes;
             }
         }
-        ksort($cleanSlots);
-        $state['config']['blockedSlots'] = array_values($cleanSlots);
-    }
 
-    if (isset($cfg['callTypes']) && is_array($cfg['callTypes'])) {
-        $cleanTypes = [];
-        foreach ($cfg['callTypes'] as $idx => $ct) {
-            if (!is_array($ct)) continue;
-            $name = trim(strip_tags((string)($ct['name'] ?? '')));
-            if ($name === '') continue;
-            $durMin = (int)($ct['durationMinutes'] ?? 20);
-            if (!in_array($durMin, [15, 20, 30], true)) $durMin = min(30, max(15, $durMin));
-            $id = preg_replace('/[^a-z0-9\-]/', '', strtolower(trim((string)($ct['id'] ?? ''))));
-            if ($id === '') $id = 'motivo-' . ($idx + 1);
-            $shortName = trim(strip_tags((string)($ct['shortName'] ?? '')));
-            if ($shortName === '') $shortName = mb_substr($name, 0, 28, 'UTF-8');
-            $cleanTypes[] = [
-                'id' => $id,
-                'name' => $name,
-                'shortName' => $shortName,
-                'desc' => trim(strip_tags((string)($ct['desc'] ?? ''))),
-                'duration' => $durMin . ' min',
-                'durationMinutes' => $durMin,
-                'tag' => trim(strip_tags((string)($ct['tag'] ?? ('Gratis · ' . $durMin . ' min')))),
-                'enabled' => array_key_exists('enabled', $ct) ? (bool)$ct['enabled'] : true
-            ];
+        if (!empty($cfg['newAdminPin']) && strlen(trim((string)$cfg['newAdminPin'])) >= 8) {
+            $state['config']['adminPinHash'] = hashSecretPin($cfg['newAdminPin']);
         }
-        if (count($cleanTypes) > 0) {
-            $state['config']['callTypes'] = $cleanTypes;
-        }
-    }
 
-    if (!empty($cfg['newAdminPin']) && strlen(trim((string)$cfg['newAdminPin'])) >= 8) {
-        $state['config']['adminPinHash'] = hashSecretPin($cfg['newAdminPin']);
-    }
-
-    writeState($dataFile, $state);
-    echo json_encode(['success' => true, 'config' => stripSecretsFromConfig($state['config'])]);
-    exit;
+        return [
+            'write' => true,
+            'httpCode' => 200,
+            'response' => ['success' => true, 'config' => stripSecretsFromConfig($state['config'])]
+        ];
+    });
 }
 
 http_response_code(400);

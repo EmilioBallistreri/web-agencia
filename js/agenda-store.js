@@ -387,6 +387,12 @@ class HbpAgendaStore {
     }
   }
 
+  notifyLocalUpdate() {
+    try {
+      window.dispatchEvent(new CustomEvent('hbp:agenda-updated'));
+    } catch (e) { /* noop */ }
+  }
+
   saveConfigLocal(partial) {
     const current = this.getConfig();
     const cleaned = { ...partial };
@@ -395,6 +401,7 @@ class HbpAgendaStore {
     const updated = { ...current, ...cleaned };
     if (!updated.adminPinHash) updated.adminPinHash = current.adminPinHash || HBP_DEFAULT_PIN_HASH;
     this.storageSet(HBP_STORAGE_KEYS.CONFIG, JSON.stringify(updated));
+    this.notifyLocalUpdate();
     return updated;
   }
 
@@ -489,6 +496,12 @@ class HbpAgendaStore {
 
   saveBookingsLocal(list) {
     this.storageSet(HBP_STORAGE_KEYS.BOOKINGS, JSON.stringify(list));
+    if (Array.isArray(list)) {
+      this.remoteBusySlots = list
+        .filter(b => b && b.status !== 'cancelado')
+        .map(b => ({ date: b.date, time: b.time, advisor: b.advisor || '' }));
+    }
+    this.notifyLocalUpdate();
   }
 
   getActiveBookingsFor(dateStr) {
@@ -612,8 +625,10 @@ class HbpAgendaStore {
 
   async syncAdminFromServer(pin) {
     try {
-      const res = await fetch('agenda-api.php?action=admin_state', {
-        headers: { 'X-Admin-Pin': pin },
+      const res = await fetch('agenda-api.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Pin': pin },
+        body: JSON.stringify({ action: 'admin_state', pin }),
         cache: 'no-store'
       });
       if (!res.ok) return false;
@@ -630,7 +645,7 @@ class HbpAgendaStore {
     return false;
   }
 
-  async createBooking(payload) {
+  async createBooking(payload, adminPin = '') {
     const cfg = this.getConfig();
     const source = payload.source || 'web';
 
@@ -668,15 +683,21 @@ class HbpAgendaStore {
       source,
       status: payload.status || (source === 'web' ? 'pendiente' : 'confirmado')
     };
+    if (adminPin) {
+      bodyPayload.pin = adminPin;
+    }
+
+    const reqHeaders = { 'Content-Type': 'application/json' };
+    if (adminPin) reqHeaders['X-Admin-Pin'] = adminPin;
 
     try {
       const res = await fetch('agenda-api.php', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: reqHeaders,
         body: JSON.stringify(bodyPayload)
       });
-      if (res.status === 409 || res.status === 403) {
-        const errJson = await res.json();
+      if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 409) {
+        const errJson = await res.json().catch(() => ({}));
         const conflictErr = new Error(errJson.message || 'Ese horario no está disponible.');
         conflictErr.isConflict = true;
         throw conflictErr;
@@ -688,9 +709,6 @@ class HbpAgendaStore {
           const list = this.getBookings();
           list.push(json.booking);
           this.saveBookingsLocal(list);
-          if (Array.isArray(this.remoteBusySlots)) {
-            this.remoteBusySlots.push({ date: json.booking.date, time: json.booking.time, advisor: json.booking.advisor });
-          }
           return json.booking;
         }
       }
@@ -708,6 +726,7 @@ class HbpAgendaStore {
       createdAt: new Date().toISOString()
     };
     delete localBooking.action;
+    delete localBooking.pin;
 
     const list = this.getBookings();
     list.push(localBooking);
@@ -724,11 +743,18 @@ class HbpAgendaStore {
         headers: { 'Content-Type': 'application/json', 'X-Admin-Pin': adminPin },
         body: JSON.stringify({ action: 'update_status', id: bookingId, status: newStatus, pin: adminPin })
       });
+      if (res.status === 401 || res.status === 400 || res.status === 404) {
+        const errJson = await res.json().catch(() => ({}));
+        const apiErr = new Error(errJson.message || 'No se pudo actualizar el estado en el servidor.');
+        apiErr.isApiError = true;
+        throw apiErr;
+      }
       if (res.ok) {
         const json = await res.json();
         if (json && json.success) this.serverAvailable = true;
       }
-    } catch (e) {
+    } catch (err) {
+      if (err && err.isApiError) throw err;
       // Fallback local
     }
 
@@ -765,8 +791,8 @@ class HbpAgendaStore {
           pin: adminPin
         })
       });
-      if (res.status === 409) {
-        const errJson = await res.json();
+      if (res.status === 400 || res.status === 401 || res.status === 404 || res.status === 409) {
+        const errJson = await res.json().catch(() => ({}));
         const err = new Error(errJson.message || 'Ese horario ya está ocupado.');
         err.isConflict = true;
         throw err;
@@ -831,6 +857,12 @@ class HbpAgendaStore {
         headers: { 'Content-Type': 'application/json', 'X-Admin-Pin': adminPin },
         body: JSON.stringify({ action: 'save_config', config: partialConfig, pin: adminPin })
       });
+      if (res.status === 401 || res.status === 400) {
+        const errJson = await res.json().catch(() => ({}));
+        const apiErr = new Error(errJson.message || 'No se pudo guardar la configuración en el servidor.');
+        apiErr.isApiError = true;
+        throw apiErr;
+      }
       if (res.ok) {
         const json = await res.json();
         if (json && json.success && json.config) {
@@ -839,7 +871,8 @@ class HbpAgendaStore {
           return this.getConfig();
         }
       }
-    } catch (e) {
+    } catch (err) {
+      if (err && err.isApiError) throw err;
       // Fallback local
     }
 

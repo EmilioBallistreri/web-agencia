@@ -1,0 +1,7 @@
+# Archivos de datos y límites generados en producción
+data/*.json
+
+# Archivos temporales del sistema operativo
+.DS_Store
+Thumbs.db
+desktop.ini

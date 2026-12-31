@@ -32,9 +32,10 @@ class HbpAgendaAdmin {
     this.setupHistoryFilters();
     this.setupConfigView();
 
-    window.addEventListener('storage', () => {
+    const syncAdminView = () => {
       if (this.adminPin) this.refreshAll();
-    });
+    };
+    window.addEventListener('storage', syncAdminView);
 
     if (this.adminPin) {
       this.tryUnlockWithPin(this.adminPin, true);
@@ -325,7 +326,7 @@ class HbpAgendaAdmin {
 
             <div class="asc-actions">
               ${turn.clientPhone ? `<button type="button" class="btn btn-whatsapp btn-sm" onclick="window.hbpAdmin.openClientWhatsApp('${safeId}')">WhatsApp</button>` : ''}
-              <a href="${calUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">📅 Calendar</a>
+              <a href="${esc(calUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">📅 Calendar</a>
               <button type="button" class="btn btn-secondary btn-sm" onclick="window.hbpAdmin.openRescheduleModal('${safeId}')">↻ Reprogramar</button>
               <button type="button" class="btn btn-secondary btn-sm asc-free-btn" onclick="window.hbpAdmin.cancelAndFree('${safeId}')">✕ Liberar</button>
             </div>
@@ -371,11 +372,16 @@ class HbpAgendaAdmin {
   }
 
   async toggleSlotBlock(timeSlot) {
-    const nowBlocked = await this.store.toggleBlockedSlot(this.selectedDateStr, timeSlot, 'Bloqueado', this.adminPin);
-    this.renderAgendaDay();
-    this.showToast(nowBlocked
-      ? `Horario ${timeSlot} hs bloqueado en la web.`
-      : `Horario ${timeSlot} hs habilitado nuevamente.`);
+    try {
+      const nowBlocked = await this.store.toggleBlockedSlot(this.selectedDateStr, timeSlot, 'Bloqueado', this.adminPin);
+      this.renderAgendaDay();
+      this.showToast(nowBlocked
+        ? `Horario ${timeSlot} hs bloqueado en la web.`
+        : `Horario ${timeSlot} hs habilitado nuevamente.`);
+    } catch (err) {
+      this.renderAgendaDay();
+      this.showToast(err.message || 'No se pudo actualizar el bloqueo.');
+    }
   }
 
   /* ==================== MODAL CARGA MANUAL ==================== */
@@ -455,7 +461,7 @@ class HbpAgendaAdmin {
           instagram: document.getElementById('manInstagram').value.trim(),
           notes: document.getElementById('manNotes').value.trim(),
           status: 'confirmado'
-        });
+        }, this.adminPin);
 
         this.selectedDateStr = date;
         document.getElementById('adminDatePicker').value = date;
@@ -501,12 +507,18 @@ class HbpAgendaAdmin {
       const dt = dateInput?.value || this.selectedDateStr;
       const slots = this.store.getTimeSlots();
       const bookings = this.store.getBookings();
+      let firstFree = null;
+      let preferredFree = false;
       timeSel.innerHTML = slots.map(t => {
         const busyByOther = bookings.some(b => b.id !== bookingId && b.date === dt && b.time === t && b.status !== 'cancelado');
+        if (!busyByOther && !firstFree) firstFree = t;
+        if (!busyByOther && t === preferredTime) preferredFree = true;
         return `<option value="${t}" ${busyByOther ? 'disabled' : ''}>${t} hs${busyByOther ? ' (Ocupado)' : ''}</option>`;
       }).join('');
-      if (preferredTime && slots.includes(preferredTime)) {
+      if (preferredFree && preferredTime) {
         timeSel.value = preferredTime;
+      } else if (firstFree) {
+        timeSel.value = firstFree;
       }
     };
     this.syncRescheduleTimes = syncResTimes;
@@ -579,17 +591,27 @@ class HbpAgendaAdmin {
   /* ==================== ACCIONES SOBRE LLAMADAS ==================== */
 
   async changeStatus(id, newStatus) {
-    const updated = await this.store.updateBookingStatus(id, newStatus, this.adminPin);
-    if (!updated) return;
-    this.refreshAll();
-    this.showToast(`${updated.clientName} → ${window.HBP_BOOKING_STATUSES[newStatus].label}`);
+    try {
+      const updated = await this.store.updateBookingStatus(id, newStatus, this.adminPin);
+      if (!updated) return;
+      this.refreshAll();
+      this.showToast(`${updated.clientName} → ${window.HBP_BOOKING_STATUSES[newStatus].label}`);
+    } catch (err) {
+      this.refreshAll();
+      this.showToast(err.message || 'No se pudo cambiar el estado.');
+    }
   }
 
   async cancelAndFree(id) {
-    const updated = await this.store.updateBookingStatus(id, 'cancelado', this.adminPin);
-    if (!updated) return;
-    this.refreshAll();
-    this.showToast(`Horario ${updated.time} hs liberado en la web.`);
+    try {
+      const updated = await this.store.updateBookingStatus(id, 'cancelado', this.adminPin);
+      if (!updated) return;
+      this.refreshAll();
+      this.showToast(`Horario ${updated.time} hs liberado en la web.`);
+    } catch (err) {
+      this.refreshAll();
+      this.showToast(err.message || 'No se pudo liberar el horario.');
+    }
   }
 
   openClientWhatsApp(id) {
@@ -716,7 +738,8 @@ class HbpAgendaAdmin {
       const startHour = Number(document.getElementById('cfgStartHour')?.value || 9);
       const endHour = Number(document.getElementById('cfgEndHour')?.value || 17);
       const slotMinutes = Number(document.getElementById('cfgSlotMinutes')?.value || 30);
-      const minLeadMinutes = Number(document.getElementById('cfgMinLeadMinutes')?.value || 30);
+      const rawLeadVal = document.getElementById('cfgMinLeadMinutes')?.value;
+      const minLeadMinutes = (rawLeadVal !== undefined && rawLeadVal !== '') ? Number(rawLeadVal) : 180;
       const horizonDays = Number(document.getElementById('cfgHorizonDays')?.value || 30);
       const breakEnabled = Boolean(document.getElementById('cfgBreakEnabled')?.checked);
       const breakStartHour = Number(document.getElementById('cfgBreakStart')?.value || 13);
@@ -743,24 +766,28 @@ class HbpAgendaAdmin {
       const rawAdv = (document.getElementById('cfgAdvisors')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
       const advisors = ['Primer asesor disponible', ...(rawAdv.length ? rawAdv : ['Emiliano', 'Diego'])];
 
-      const saved = await this.store.saveConfig({
-        bookingEnabled,
-        pausedMessage: pausedMessage || this.store.getDefaultConfig().pausedMessage,
-        workingDays,
-        allowSaturday: workingDays.includes(6),
-        startHour,
-        endHour,
-        breakEnabled,
-        breakStartHour,
-        breakEndHour,
-        slotMinutes,
-        minLeadMinutes,
-        horizonDays,
-        advisors
-      }, this.adminPin);
+      try {
+        const saved = await this.store.saveConfig({
+          bookingEnabled,
+          pausedMessage: pausedMessage || this.store.getDefaultConfig().pausedMessage,
+          workingDays,
+          allowSaturday: workingDays.includes(6),
+          startHour,
+          endHour,
+          breakEnabled,
+          breakStartHour,
+          breakEndHour,
+          slotMinutes,
+          minLeadMinutes,
+          horizonDays,
+          advisors
+        }, this.adminPin);
 
-      this.refreshAll();
-      this.showToast(`Agenda actualizada: ${this.store.formatWorkingDaysSummary(saved)} · ${saved.startHour}:00 a ${saved.endHour}:00 hs.`);
+        this.refreshAll();
+        this.showToast(`Agenda actualizada: ${this.store.formatWorkingDaysSummary(saved)} · ${saved.startHour}:00 a ${saved.endHour}:00 hs.`);
+      } catch (err) {
+        this.showToast(err.message || 'No se pudo guardar la configuración.');
+      }
     });
 
     // 2. Bloquear fechas (feriados / vacaciones)
@@ -777,11 +804,15 @@ class HbpAgendaAdmin {
       filtered.push({ date: dateVal, reason: reasonVal });
       filtered.sort((a, b) => a.date.localeCompare(b.date));
 
-      await this.store.saveConfig({ blockedDates: filtered }, this.adminPin);
-      document.getElementById('cfgBlockDateInput').value = '';
-      document.getElementById('cfgBlockDateReason').value = '';
-      this.refreshAll();
-      this.showToast(`Fecha ${this.store.formatDateHuman(dateVal)} bloqueada en el turnero.`);
+      try {
+        await this.store.saveConfig({ blockedDates: filtered }, this.adminPin);
+        document.getElementById('cfgBlockDateInput').value = '';
+        document.getElementById('cfgBlockDateReason').value = '';
+        this.refreshAll();
+        this.showToast(`Fecha ${this.store.formatDateHuman(dateVal)} bloqueada en el turnero.`);
+      } catch (err) {
+        this.showToast(err.message || 'No se pudo bloquear la fecha.');
+      }
     });
 
     // 3. Motivos de llamada (Paso 1)
@@ -801,10 +832,14 @@ class HbpAgendaAdmin {
     });
 
     document.getElementById('btnResetCallTypes')?.addEventListener('click', async () => {
-      this.editingCallTypes = this.store.getDefaultCallTypes();
-      await this.store.saveConfig({ callTypes: this.editingCallTypes }, this.adminPin);
-      this.refreshAll();
-      this.showToast('Motivos de llamada restaurados a los valores originales.');
+      try {
+        this.editingCallTypes = this.store.getDefaultCallTypes();
+        await this.store.saveConfig({ callTypes: this.editingCallTypes }, this.adminPin);
+        this.refreshAll();
+        this.showToast('Motivos de llamada restaurados a los valores originales.');
+      } catch (err) {
+        this.showToast(err.message || 'No se pudieron restaurar los motivos.');
+      }
     });
 
     document.getElementById('btnSaveCallTypes')?.addEventListener('click', async () => {
@@ -817,9 +852,13 @@ class HbpAgendaAdmin {
       if (!valid.some(t => t.enabled !== false)) {
         valid[0].enabled = true;
       }
-      await this.store.saveConfig({ callTypes: valid }, this.adminPin);
-      this.refreshAll();
-      this.showToast('Motivos de llamada guardados en el turnero.');
+      try {
+        await this.store.saveConfig({ callTypes: valid }, this.adminPin);
+        this.refreshAll();
+        this.showToast('Motivos de llamada guardados en el turnero.');
+      } catch (err) {
+        this.showToast(err.message || 'No se pudieron guardar los motivos.');
+      }
     });
 
     // 4. Cambio seguro de clave secreta
@@ -864,11 +903,15 @@ class HbpAgendaAdmin {
   }
 
   async removeBlockedDate(dateStr) {
-    const cfg = this.store.getConfig();
-    const filtered = (cfg.blockedDates || []).filter(item => (typeof item === 'string' ? item : item.date) !== dateStr);
-    await this.store.saveConfig({ blockedDates: filtered }, this.adminPin);
-    this.refreshAll();
-    this.showToast(`Fecha ${this.store.formatDateHuman(dateStr)} habilitada nuevamente.`);
+    try {
+      const cfg = this.store.getConfig();
+      const filtered = (cfg.blockedDates || []).filter(item => (typeof item === 'string' ? item : item.date) !== dateStr);
+      await this.store.saveConfig({ blockedDates: filtered }, this.adminPin);
+      this.refreshAll();
+      this.showToast(`Fecha ${this.store.formatDateHuman(dateStr)} habilitada nuevamente.`);
+    } catch (err) {
+      this.showToast(err.message || 'No se pudo quitar la fecha bloqueada.');
+    }
   }
 
   captureCallTypesFromDOM() {
@@ -996,7 +1039,7 @@ class HbpAgendaAdmin {
     if (sEl) sEl.value = String(cfg.startHour || 9);
     if (eEl) eEl.value = String(cfg.endHour || 17);
     if (dEl) dEl.value = String(cfg.slotMinutes || 30);
-    if (leadEl) leadEl.value = String(Number.isFinite(Number(cfg.minLeadMinutes)) ? cfg.minLeadMinutes : 30);
+    if (leadEl) leadEl.value = String(Number.isFinite(Number(cfg.minLeadMinutes)) ? cfg.minLeadMinutes : 180);
     if (horEl) horEl.value = String(cfg.horizonDays || 30);
     if (brkEl) brkEl.checked = Boolean(cfg.breakEnabled);
     if (brkWrap) brkWrap.style.display = cfg.breakEnabled ? 'grid' : 'none';
