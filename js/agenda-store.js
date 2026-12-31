@@ -1,9 +1,10 @@
 /**
  * HEAD BRAND PARTNER — Almacén Compartido de Agenda de Llamadas
- * Basado en la arquitectura del sistema de turnos Vadón:
- * - Sincroniza con agenda-api.php en servidor (DonWeb) para acceso real multi-dispositivo de ambos socios
+ * - Autenticación segura por hash SHA-256 con salt (la clave secreta NUNCA está en texto plano en el código)
+ * - Sincroniza con agenda-api.php en servidor (DonWeb) para acceso real multi-dispositivo
  * - Fallback automático a localStorage + evento 'storage' al probar en local sin servidor PHP
- * - Bloques de máximo 30 minutos dentro del horario convenido de la agencia (Lun-Vie 9 a 17 hs)
+ * - Soporta días laborables, corte de mediodía, feriados/fechas bloqueadas, bloqueos por horario,
+ *   motivos de llamada editables y pausa temporal de agenda online.
  */
 
 const HBP_AGENDA_BRAND = {
@@ -13,6 +14,9 @@ const HBP_AGENDA_BRAND = {
   hoursDisplay: 'Lunes a viernes de 9:00 a 17:00 hs'
 };
 
+const HBP_AUTH_SALT = 'hbp-agenda-auth-v2::';
+const HBP_DEFAULT_PIN_HASH = '0b5e19f78f3f16d810632c524854ef05d8c49274683791f136e305d54f548866';
+
 const HBP_CALL_TYPES = [
   {
     id: 'demo-presencia-local',
@@ -21,7 +25,8 @@ const HBP_CALL_TYPES = [
     desc: 'Te mostramos una propuesta gratis de tu nueva web, ficha de Google y turnero.',
     duration: '20 min',
     durationMinutes: 20,
-    tag: 'Gratis · Más elegida'
+    tag: 'Gratis · Más elegida',
+    enabled: true
   },
   {
     id: 'estrategia-ads',
@@ -30,7 +35,8 @@ const HBP_CALL_TYPES = [
     desc: 'Revisamos cómo escalar tus consultas con Google Ads, Meta Ads y estrategia digital.',
     duration: '30 min',
     durationMinutes: 30,
-    tag: 'Gratis · 30 min'
+    tag: 'Gratis · 30 min',
+    enabled: true
   },
   {
     id: 'web-branding-medida',
@@ -39,7 +45,8 @@ const HBP_CALL_TYPES = [
     desc: 'Conversamos tu proyecto a medida (Landing, Tienda Nube, identidad o redes).',
     duration: '30 min',
     durationMinutes: 30,
-    tag: 'Gratis · 30 min'
+    tag: 'Gratis · 30 min',
+    enabled: true
   }
 ];
 
@@ -61,8 +68,86 @@ const HBP_BOOKING_STATUSES = {
 
 const HBP_STORAGE_KEYS = {
   BOOKINGS: 'hbp_agenda_bookings_v1',
-  CONFIG: 'hbp_agenda_config_v1'
+  CONFIG: 'hbp_agenda_config_v2',
+  AUTH_LOCK: 'hbp_agenda_auth_lock_v1'
 };
+
+/**
+ * SHA-256 puro en JavaScript (UTF-8) para verificar claves de forma idéntica en HTTPS, HTTP y file://
+ */
+function hbpSha256Hex(ascii) {
+  function rightRotate(value, amount) {
+    return (value >>> amount) | (value << (32 - amount));
+  }
+  const utf8 = unescape(encodeURIComponent(String(ascii)));
+  const maxWord = Math.pow(2, 32);
+  let i, j;
+  let result = '';
+  const words = [];
+  const asciiBitLength = utf8.length * 8;
+
+  const hash = [];
+  const k = [];
+  let primeCounter = 0;
+  const isComposite = {};
+  for (let candidate = 2; primeCounter < 64; candidate++) {
+    if (!isComposite[candidate]) {
+      for (i = 0; i < 313; i += candidate) isComposite[i] = candidate;
+      hash[primeCounter] = (Math.pow(candidate, 0.5) * maxWord) | 0;
+      k[primeCounter++] = (Math.pow(candidate, 1 / 3) * maxWord) | 0;
+    }
+  }
+
+  const padded = utf8 + '\x80';
+  const paddedLen = padded.length;
+  for (i = 0; i < paddedLen; i++) {
+    j = padded.charCodeAt(i);
+    words[i >> 2] |= j << ((3 - i) % 4) * 8;
+  }
+  const targetLen = ((paddedLen + 8) >> 6) + 1;
+  const totalWords = targetLen * 16;
+  while (words.length < totalWords) words.push(0);
+  words[totalWords - 2] = Math.floor(asciiBitLength / maxWord);
+  words[totalWords - 1] = asciiBitLength & 0xffffffff;
+
+  for (j = 0; j < words.length;) {
+    const w = words.slice(j, (j += 16));
+    const oldHash = hash.slice(0, 8);
+
+    for (i = 0; i < 64; i++) {
+      const w15 = w[i - 15], w2 = w[i - 2];
+      const a = hash[0], e = hash[4];
+      const temp1 = hash[7]
+        + (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25))
+        + ((e & hash[5]) ^ ((~e) & hash[6]))
+        + k[i]
+        + (w[i] = (i < 16) ? w[i] : (
+          w[i - 16]
+          + (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3))
+          + w[i - 7]
+          + (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))
+        ) | 0);
+      const temp2 = (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22))
+        + ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+
+      hash.unshift((temp1 + temp2) | 0);
+      hash[4] = (hash[4] + temp1) | 0;
+      hash.pop();
+    }
+
+    for (i = 0; i < 8; i++) {
+      hash[i] = (hash[i] + oldHash[i]) | 0;
+    }
+  }
+
+  for (i = 0; i < 8; i++) {
+    for (j = 3; j + 1; j--) {
+      const b = (hash[i] >> (j * 8)) & 255;
+      result += (b < 16 ? '0' : '') + b.toString(16);
+    }
+  }
+  return result;
+}
 
 class HbpAgendaStore {
   constructor() {
@@ -70,6 +155,10 @@ class HbpAgendaStore {
     this.remoteBusySlots = null;
     this.serverAvailable = false;
     this.ensureSeedData();
+  }
+
+  hashPin(plainPin) {
+    return hbpSha256Hex(HBP_AUTH_SALT + String(plainPin || '').trim());
   }
 
   storageGet(key) {
@@ -124,14 +213,29 @@ class HbpAgendaStore {
     return `${parts[2]}/${parts[1]}/${parts[0]}`;
   }
 
+  getDefaultCallTypes() {
+    return HBP_CALL_TYPES.map(t => ({ ...t }));
+  }
+
   getDefaultConfig() {
     return {
+      bookingEnabled: true,
+      pausedMessage: 'Por el momento completamos los cupos de esta semana. Escribinos por WhatsApp y coordinamos tu llamada directo.',
       startHour: 9,
       endHour: 17,
-      slotMinutes: 30, // Máximo 30 min según solicitud
+      breakEnabled: false,
+      breakStartHour: 13,
+      breakEndHour: 14,
+      slotMinutes: 30,
+      minLeadMinutes: 30,
+      horizonDays: 30,
+      workingDays: [1, 2, 3, 4, 5],
       allowSaturday: false,
       advisors: ['Primer asesor disponible', 'Emiliano', 'Diego'],
-      adminPin: 'HBP2026'
+      blockedDates: [],
+      blockedSlots: [],
+      callTypes: this.getDefaultCallTypes(),
+      adminPinHash: HBP_DEFAULT_PIN_HASH
     };
   }
 
@@ -212,28 +316,104 @@ class HbpAgendaStore {
   getConfig() {
     try {
       const parsed = JSON.parse(this.storageGet(HBP_STORAGE_KEYS.CONFIG));
-      return { ...this.getDefaultConfig(), ...(parsed && typeof parsed === 'object' ? parsed : {}) };
+      const merged = { ...this.getDefaultConfig(), ...(parsed && typeof parsed === 'object' ? parsed : {}) };
+      delete merged.adminPin;
+      if (!merged.adminPinHash) merged.adminPinHash = HBP_DEFAULT_PIN_HASH;
+      if (!Array.isArray(merged.workingDays) || merged.workingDays.length === 0) {
+        merged.workingDays = merged.allowSaturday ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5];
+      }
+      if (!Array.isArray(merged.blockedDates)) merged.blockedDates = [];
+      if (!Array.isArray(merged.blockedSlots)) merged.blockedSlots = [];
+      if (!Array.isArray(merged.callTypes) || merged.callTypes.length === 0) {
+        merged.callTypes = this.getDefaultCallTypes();
+      }
+      return merged;
     } catch (e) {
       return this.getDefaultConfig();
     }
   }
 
   saveConfigLocal(partial) {
-    const updated = { ...this.getConfig(), ...partial };
+    const current = this.getConfig();
+    const cleaned = { ...partial };
+    delete cleaned.adminPin;
+    delete cleaned.newAdminPin;
+    const updated = { ...current, ...cleaned };
+    if (!updated.adminPinHash) updated.adminPinHash = current.adminPinHash || HBP_DEFAULT_PIN_HASH;
     this.storageSet(HBP_STORAGE_KEYS.CONFIG, JSON.stringify(updated));
     return updated;
+  }
+
+  getAllCallTypes() {
+    const cfg = this.getConfig();
+    return Array.isArray(cfg.callTypes) && cfg.callTypes.length > 0
+      ? cfg.callTypes
+      : this.getDefaultCallTypes();
+  }
+
+  getActiveCallTypes() {
+    const active = this.getAllCallTypes().filter(t => t.enabled !== false);
+    return active.length > 0 ? active : this.getDefaultCallTypes();
+  }
+
+  formatWorkingDaysSummary(cfg = null) {
+    const c = cfg || this.getConfig();
+    const days = Array.isArray(c.workingDays) ? [...c.workingDays].sort((a, b) => a - b) : [1, 2, 3, 4, 5];
+    const key = days.join(',');
+    if (key === '1,2,3,4,5') return 'Lun a Vie';
+    if (key === '1,2,3,4,5,6') return 'Lun a Sáb';
+    if (key === '0,1,2,3,4,5,6') return 'Todos los días';
+    const names = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+    return days.map(d => names[d] || '').filter(Boolean).join(', ') || 'Sin días activos';
+  }
+
+  isWorkingDay(dow, config = null) {
+    const cfg = config || this.getConfig();
+    const days = Array.isArray(cfg.workingDays) ? cfg.workingDays : [1, 2, 3, 4, 5];
+    return days.includes(dow);
+  }
+
+  isDateBlocked(dateStr, config = null) {
+    const cfg = config || this.getConfig();
+    return (cfg.blockedDates || []).some(bd => (typeof bd === 'string' ? bd : bd.date) === dateStr);
+  }
+
+  getBlockedDateReason(dateStr, config = null) {
+    const cfg = config || this.getConfig();
+    const found = (cfg.blockedDates || []).find(bd => (typeof bd === 'string' ? bd : bd.date) === dateStr);
+    if (!found) return '';
+    return typeof found === 'string' ? 'Día bloqueado' : (found.reason || 'Día bloqueado');
+  }
+
+  isSlotBlocked(dateStr, timeStr, config = null) {
+    const cfg = config || this.getConfig();
+    return (cfg.blockedSlots || []).some(bs => bs.date === dateStr && bs.time === timeStr);
+  }
+
+  getBlockedSlotReason(dateStr, timeStr, config = null) {
+    const cfg = config || this.getConfig();
+    const found = (cfg.blockedSlots || []).find(bs => bs.date === dateStr && bs.time === timeStr);
+    return found ? (found.reason || 'Bloqueado') : '';
   }
 
   getTimeSlots(config = null) {
     const cfg = config || this.getConfig();
     const startH = Number(cfg.startHour) || 9;
     const endH = Number(cfg.endHour) || 17;
-    const step = Number(cfg.slotMinutes) === 20 ? 20 : 30;
+    const rawStep = Number(cfg.slotMinutes);
+    const step = [15, 20, 30].includes(rawStep) ? rawStep : 30;
+    const breakOn = Boolean(cfg.breakEnabled);
+    const bStartMin = (Number(cfg.breakStartHour) || 13) * 60;
+    const bEndMin = (Number(cfg.breakEndHour) || 14) * 60;
+
     const slots = [];
     const startMin = startH * 60;
     const endMin = endH * 60;
 
     for (let m = startMin; m + step <= endMin; m += step) {
+      if (breakOn && m < bEndMin && (m + step) > bStartMin) {
+        continue;
+      }
       const hh = String(Math.floor(m / 60)).padStart(2, '0');
       const mm = String(m % 60).padStart(2, '0');
       slots.push(`${hh}:${mm}`);
@@ -268,13 +448,46 @@ class HbpAgendaStore {
   }
 
   isSlotPast(dateStr, timeStr) {
-    const todayStr = this.getTodayIso();
-    if (dateStr < todayStr) return true;
-    if (dateStr > todayStr) return false;
-    const [h, m] = timeStr.split(':').map(Number);
-    const now = new Date();
-    // Margen mínimo de 30 min respecto a la hora actual
-    return (h * 60 + m) <= (now.getHours() * 60 + now.getMinutes() + 30);
+    const cfg = this.getConfig();
+    const leadMin = Number.isFinite(Number(cfg.minLeadMinutes)) ? Number(cfg.minLeadMinutes) : 30;
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const [h, min] = timeStr.split(':').map(Number);
+    const slotDt = new Date(y, m - 1, d, h, min, 0, 0);
+    const minAllowedDt = new Date(Date.now() + leadMin * 60 * 1000);
+    return slotDt.getTime() <= minAllowedDt.getTime();
+  }
+
+  /* ==================== PROTECCIÓN LOCAL ANTI FUERZA BRUTA ==================== */
+
+  checkLocalRateLimit() {
+    try {
+      const raw = JSON.parse(this.storageGet(HBP_STORAGE_KEYS.AUTH_LOCK) || '[]');
+      const now = Date.now();
+      const windowMs = 3 * 60 * 1000;
+      const recent = Array.isArray(raw) ? raw.filter(ts => (now - ts) < windowMs) : [];
+      if (recent.length >= 5) {
+        const waitMin = Math.max(1, Math.ceil((windowMs - (now - recent[0])) / 60000));
+        return { blocked: true, waitMinutes: waitMin };
+      }
+      return { blocked: false, waitMinutes: 0 };
+    } catch (e) {
+      return { blocked: false, waitMinutes: 0 };
+    }
+  }
+
+  recordLocalFailedAttempt() {
+    try {
+      const raw = JSON.parse(this.storageGet(HBP_STORAGE_KEYS.AUTH_LOCK) || '[]');
+      const now = Date.now();
+      const windowMs = 3 * 60 * 1000;
+      const recent = Array.isArray(raw) ? raw.filter(ts => (now - ts) < windowMs) : [];
+      recent.push(now);
+      this.storageSet(HBP_STORAGE_KEYS.AUTH_LOCK, JSON.stringify(recent));
+    } catch (e) { /* noop */ }
+  }
+
+  clearLocalFailedAttempts() {
+    this.storageSet(HBP_STORAGE_KEYS.AUTH_LOCK, '[]');
   }
 
   /* ==================== SINCRONIZACIÓN CON SERVIDOR PHP (DONWEB) ==================== */
@@ -301,11 +514,14 @@ class HbpAgendaStore {
   }
 
   async verifyAdminPin(pin) {
+    const cleanPin = String(pin || '').trim();
+    if (!cleanPin) return { ok: false, message: 'Ingresá la clave secreta.' };
+
     try {
       const res = await fetch('agenda-api.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'verify_pin', pin })
+        body: JSON.stringify({ action: 'verify_pin', pin: cleanPin })
       });
       const json = await res.json();
       if (res.ok && json.success && json.data) {
@@ -314,17 +530,26 @@ class HbpAgendaStore {
         if (Array.isArray(json.data.bookings)) this.saveBookingsLocal(json.data.bookings);
         return { ok: true, mode: 'server' };
       }
-      if (res.status === 401) {
+      if (res.status === 401 || res.status === 429) {
         return { ok: false, message: json.message || 'Clave incorrecta.' };
       }
     } catch (e) {
-      // Fallback local sin PHP
+      // Fallback local sin PHP (verificación por hash SHA-256)
     }
-    const localPin = this.getConfig().adminPin || 'HBP2026';
-    if (pin === localPin) {
+
+    const lock = this.checkLocalRateLimit();
+    if (lock.blocked) {
+      return { ok: false, message: `Demasiados intentos fallidos. Volvé a intentar en ${lock.waitMinutes} min.` };
+    }
+
+    const expectedHash = this.getConfig().adminPinHash || HBP_DEFAULT_PIN_HASH;
+    if (this.hashPin(cleanPin) === expectedHash) {
+      this.clearLocalFailedAttempts();
       return { ok: true, mode: 'local' };
     }
-    return { ok: false, message: 'Clave incorrecta.' };
+
+    this.recordLocalFailedAttempt();
+    return { ok: false, message: 'Clave incorrecta. Verificá mayúsculas, minúsculas y símbolos.' };
   }
 
   async syncAdminFromServer(pin) {
@@ -348,21 +573,31 @@ class HbpAgendaStore {
   }
 
   async createBooking(payload) {
+    const cfg = this.getConfig();
+    const source = payload.source || 'web';
+
+    if (source === 'web' && cfg.bookingEnabled === false) {
+      throw new Error(cfg.pausedMessage || 'La agenda online se encuentra pausada temporalmente.');
+    }
     if (!payload.date || !payload.time) {
       throw new Error('Por favor seleccioná una fecha y un horario disponibles.');
+    }
+    if (source === 'web' && (this.isDateBlocked(payload.date, cfg) || this.isSlotBlocked(payload.date, payload.time, cfg))) {
+      throw new Error(`El horario de las ${payload.time} hs no está disponible. Elegí otro.`);
     }
     if (this.isSlotBooked(payload.date, payload.time)) {
       throw new Error(`El horario de las ${payload.time} hs ya se encuentra ocupado. Elegí otro disponible.`);
     }
 
-    const srv = HBP_CALL_TYPES.find(s => s.id === payload.serviceId) || HBP_CALL_TYPES[0];
+    const allTypes = this.getAllCallTypes();
+    const srv = allTypes.find(s => s.id === payload.serviceId) || allTypes[0] || HBP_CALL_TYPES[0];
     const bodyPayload = {
       action: 'create_booking',
       serviceId: srv.id,
       serviceName: payload.serviceName || srv.name,
       durationMinutes: Math.min(30, Number(payload.durationMinutes || srv.durationMinutes || 20)),
       durationLabel: payload.durationLabel || srv.duration,
-      advisor: payload.advisor || (this.getConfig().advisors[0] || 'Primer asesor disponible'),
+      advisor: payload.advisor || (cfg.advisors[0] || 'Primer asesor disponible'),
       date: payload.date,
       time: payload.time,
       clientName: String(payload.clientName || '').trim(),
@@ -372,20 +607,19 @@ class HbpAgendaStore {
       googleProfile: String(payload.googleProfile || '').trim(),
       instagram: String(payload.instagram || '').trim(),
       notes: String(payload.notes || '').trim(),
-      source: payload.source || 'web',
-      status: payload.status || (payload.source === 'web' ? 'pendiente' : 'confirmado')
+      source,
+      status: payload.status || (source === 'web' ? 'pendiente' : 'confirmado')
     };
 
-    // Intentar persistir en servidor PHP primero
     try {
       const res = await fetch('agenda-api.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(bodyPayload)
       });
-      if (res.status === 409) {
+      if (res.status === 409 || res.status === 403) {
         const errJson = await res.json();
-        const conflictErr = new Error(errJson.message || 'Ese horario acaba de ocuparse.');
+        const conflictErr = new Error(errJson.message || 'Ese horario no está disponible.');
         conflictErr.isConflict = true;
         throw conflictErr;
       }
@@ -449,6 +683,89 @@ class HbpAgendaStore {
     return target;
   }
 
+  async rescheduleBooking(bookingId, { date, time, advisor, notes }, adminPin = '') {
+    if (!date || !time) throw new Error('Elegí una fecha y un horario.');
+
+    const conflictLocal = this.getBookings().find(
+      b => b.id !== bookingId && b.date === date && b.time === time && b.status !== 'cancelado'
+    );
+    if (conflictLocal) {
+      throw new Error(`El horario de las ${time} hs del ${this.formatDateHuman(date)} ya está ocupado.`);
+    }
+
+    try {
+      const res = await fetch('agenda-api.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Pin': adminPin },
+        body: JSON.stringify({
+          action: 'reschedule_booking',
+          id: bookingId,
+          date,
+          time,
+          advisor,
+          notes,
+          pin: adminPin
+        })
+      });
+      if (res.status === 409) {
+        const errJson = await res.json();
+        const err = new Error(errJson.message || 'Ese horario ya está ocupado.');
+        err.isConflict = true;
+        throw err;
+      }
+      if (res.ok) {
+        const json = await res.json();
+        if (json && json.success) this.serverAvailable = true;
+      }
+    } catch (err) {
+      if (err && err.isConflict) throw err;
+    }
+
+    const list = this.getBookings();
+    const target = list.find(b => b.id === bookingId);
+    if (!target) throw new Error('Turno no encontrado.');
+    target.date = date;
+    target.time = time;
+    if (advisor) target.advisor = advisor;
+    if (typeof notes === 'string') target.notes = notes;
+    target.updatedAt = new Date().toISOString();
+    this.saveBookingsLocal(list);
+    return target;
+  }
+
+  async changeAdminPin(currentPin, newPin) {
+    const cleanNew = String(newPin || '').trim();
+    if (cleanNew.length < 8) {
+      return { ok: false, message: 'La nueva clave debe tener al menos 8 caracteres.' };
+    }
+
+    try {
+      const res = await fetch('agenda-api.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Pin': currentPin },
+        body: JSON.stringify({ action: 'change_pin', currentPin, newPin: cleanNew })
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        this.serverAvailable = true;
+        this.saveConfigLocal({ adminPinHash: this.hashPin(cleanNew) });
+        return { ok: true, message: json.message || 'Clave actualizada.' };
+      }
+      if (res.status === 401 || res.status === 400) {
+        return { ok: false, message: json.message || 'No se pudo cambiar la clave.' };
+      }
+    } catch (e) {
+      // Fallback local
+    }
+
+    const expectedHash = this.getConfig().adminPinHash || HBP_DEFAULT_PIN_HASH;
+    if (this.hashPin(currentPin) !== expectedHash) {
+      return { ok: false, message: 'La clave actual no coincide.' };
+    }
+    this.saveConfigLocal({ adminPinHash: this.hashPin(cleanNew) });
+    return { ok: true, message: 'Clave secreta actualizada correctamente.' };
+  }
+
   async saveConfig(partialConfig, adminPin = '') {
     try {
       const res = await fetch('agenda-api.php', {
@@ -461,7 +778,7 @@ class HbpAgendaStore {
         if (json && json.success && json.config) {
           this.serverAvailable = true;
           this.saveConfigLocal(json.config);
-          return json.config;
+          return this.getConfig();
         }
       }
     } catch (e) {
@@ -469,11 +786,28 @@ class HbpAgendaStore {
     }
 
     const cleaned = { ...partialConfig };
-    if (cleaned.newAdminPin && cleaned.newAdminPin.length >= 4) {
-      cleaned.adminPin = cleaned.newAdminPin;
+    if (cleaned.newAdminPin && String(cleaned.newAdminPin).trim().length >= 8) {
+      cleaned.adminPinHash = this.hashPin(cleaned.newAdminPin);
     }
     delete cleaned.newAdminPin;
+    delete cleaned.adminPin;
     return this.saveConfigLocal(cleaned);
+  }
+
+  async toggleBlockedSlot(dateStr, timeStr, reason = 'Bloqueado por admin', adminPin = '') {
+    const cfg = this.getConfig();
+    const list = Array.isArray(cfg.blockedSlots) ? [...cfg.blockedSlots] : [];
+    const idx = list.findIndex(s => s.date === dateStr && s.time === timeStr);
+    let nowBlocked = false;
+    if (idx >= 0) {
+      list.splice(idx, 1);
+      nowBlocked = false;
+    } else {
+      list.push({ date: dateStr, time: timeStr, reason: reason || 'Bloqueado' });
+      nowBlocked = true;
+    }
+    await this.saveConfig({ blockedSlots: list }, adminPin);
+    return nowBlocked;
   }
 
   buildGoogleCalendarUrl(booking) {

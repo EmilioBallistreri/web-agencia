@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Panel de Agenda | Head Brand Partner</title>
+  <title>Administrador de Agenda | Head Brand Partner</title>
   <meta name="robots" content="noindex, nofollow">
   <link rel="icon" type="image/jpeg" href="assets/logo-head.jpg">
   <meta name="theme-color" content="#07090e">
@@ -15,20 +15,23 @@
 </head>
 <body class="hbp-admin-page">
 
-  <!-- PANTALLA DE ACCESO PRIVADO PARA SOCIOS -->
+  <!-- PANTALLA DE ACCESO PRIVADO CON CLAVE SECRETA -->
   <div class="admin-gate-overlay" id="adminGateOverlay">
     <div class="admin-gate-card">
       <div class="logo-image-box" style="margin: 0 auto 14px auto;">
         <img src="assets/logo-head.jpg" alt="Head Brand Partner" class="logo-img" width="58" height="58">
       </div>
-      <span class="journey-kicker">Acceso Equipo · HBP</span>
-      <h1>Panel de Agenda</h1>
-      <p>Ingresá la clave de socios para ver, gestionar y cargar llamadas agendadas.</p>
+      <span class="journey-kicker">Acceso Privado · Solo Autorizados</span>
+      <h1>Administrador de Agenda</h1>
+      <p>Ingresá tu clave secreta para administrar horarios, días disponibles, bloqueos y llamadas agendadas.</p>
 
       <form id="adminPinForm" class="admin-gate-form" novalidate>
-        <input type="password" id="adminPinInput" class="form-control" placeholder="Clave de acceso" autocomplete="current-password" required>
+        <div class="admin-pass-field">
+          <input type="password" id="adminPinInput" class="form-control" placeholder="Clave secreta de acceso" autocomplete="current-password" required>
+          <button type="button" class="admin-pass-toggle" data-toggle-pass="adminPinInput" aria-label="Mostrar u ocultar clave" title="Mostrar u ocultar clave">👁</button>
+        </div>
         <button type="submit" class="btn btn-primary btn-lg" id="btnPinSubmit" style="width: 100%;">
-          <span>Ingresar al panel</span>
+          <span>Ingresar al administrador</span>
           <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
         </button>
         <div id="adminPinError" class="form-status" role="alert"></div>
@@ -38,23 +41,23 @@
     </div>
   </div>
 
-  <!-- HEADER COMPACTO DEL PANEL -->
+  <!-- HEADER COMPACTO DEL ADMINISTRADOR -->
   <header class="site-header admin-header-bar" id="adminShellHeader" style="display: none;">
     <div class="container admin-nav-wrap">
-      <a href="admin-agenda.html" class="brand-logo" aria-label="Head Brand Partner Panel Agenda">
+      <a href="admin-agenda.html" class="brand-logo" aria-label="Head Brand Partner Administrador de Agenda">
         <div class="logo-image-box" style="width: 46px; height: 46px;">
           <img src="assets/logo-head.jpg" alt="HBP" class="logo-img" width="46" height="46">
         </div>
         <div class="admin-brand-labels">
-          <strong>Agenda HBP</strong>
+          <strong>Admin Agenda</strong>
           <span id="adminSyncBadge">Sincronizado</span>
         </div>
       </a>
 
-      <nav class="admin-tabs-bar" aria-label="Secciones del panel">
+      <nav class="admin-tabs-bar" aria-label="Secciones del administrador">
         <button type="button" class="admin-tab-btn active" data-admin-view="viewAgenda">Agenda</button>
         <button type="button" class="admin-tab-btn" data-admin-view="viewHistory">Llamadas</button>
-        <button type="button" class="admin-tab-btn" data-admin-view="viewConfig">Config</button>
+        <button type="button" class="admin-tab-btn" data-admin-view="viewConfig">Administrar</button>
       </nav>
 
       <div class="admin-header-actions">
@@ -86,6 +89,9 @@
           </div>
         </div>
 
+        <!-- Banner de aviso si la agenda está pausada o el día está cerrado/bloqueado -->
+        <div id="adminDayAlert" class="admin-day-alert" style="display: none;"></div>
+
         <!-- KPIs del día -->
         <div class="admin-kpi-row">
           <div class="admin-kpi-box">
@@ -102,7 +108,7 @@
           </div>
         </div>
 
-        <!-- Lista de bloques de 30 min -->
+        <!-- Lista de bloques horarios del día -->
         <div class="admin-board-card">
           <div class="admin-board-head">
             <h2 id="agendaBoardTitle">Agenda del día</h2>
@@ -145,65 +151,215 @@
         </div>
       </section>
 
-      <!-- VISTA 3: CONFIGURACIÓN DE HORARIOS Y EQUIPO -->
+      <!-- VISTA 3: ADMINISTRAR AGENDA (HORARIOS, DÍAS, FERIADOS, MOTIVOS Y CLAVE) -->
       <section id="viewConfig" class="admin-view-section">
-        <div class="admin-board-card admin-config-card">
-          <div class="admin-board-head">
-            <h2>Horarios y reglas de la agencia</h2>
-          </div>
+        <div class="admin-config-stack">
 
-          <div class="admin-config-grid">
-            <div class="form-group">
-              <label for="cfgStartHour" class="form-label">Hora de inicio</label>
-              <select id="cfgStartHour" class="form-control">
-                <option value="8">08:00 hs</option>
-                <option value="9">09:00 hs</option>
-                <option value="10">10:00 hs</option>
-                <option value="11">11:00 hs</option>
-              </select>
+          <!-- 1. DISPONIBILIDAD, DÍAS Y HORARIOS -->
+          <div class="admin-board-card admin-config-card">
+            <div class="admin-board-head">
+              <h2>1. Días, horarios y disponibilidad online</h2>
+              <span id="cfgLiveStatus" class="admin-cfg-status"></span>
             </div>
 
-            <div class="form-group">
-              <label for="cfgEndHour" class="form-label">Hora de cierre</label>
-              <select id="cfgEndHour" class="form-control">
-                <option value="16">16:00 hs</option>
-                <option value="17">17:00 hs</option>
-                <option value="18">18:00 hs</option>
-                <option value="19">19:00 hs</option>
-                <option value="20">20:00 hs</option>
-              </select>
-            </div>
-
-            <div class="form-group">
-              <label for="cfgSlotMinutes" class="form-label">Duración máxima por bloque</label>
-              <select id="cfgSlotMinutes" class="form-control">
-                <option value="30">30 minutos (máximo media hora)</option>
-                <option value="20">20 minutos</option>
-              </select>
-            </div>
-
-            <div class="form-group">
-              <label for="cfgAdvisors" class="form-label">Asesores (separados por coma)</label>
-              <input type="text" id="cfgAdvisors" class="form-control" placeholder="Emiliano, Diego">
-            </div>
-
-            <div class="form-group">
-              <label for="cfgNewPin" class="form-label">Cambiar clave de socios (opcional)</label>
-              <input type="password" id="cfgNewPin" class="form-control" placeholder="Dejar vacío para mantener la actual">
-            </div>
-
-            <div class="form-group admin-checkbox-wrap">
+            <div class="admin-switch-banner">
               <label class="admin-check-label">
-                <input type="checkbox" id="cfgAllowSaturday">
-                <span>Habilitar también sábados en la web pública</span>
+                <input type="checkbox" id="cfgBookingEnabled" checked>
+                <span><strong>Agenda online activa</strong> (los clientes pueden reservar desde la web)</span>
               </label>
             </div>
+
+            <div class="form-group" id="cfgPausedMsgWrap" style="margin-bottom: 18px; display: none;">
+              <label for="cfgPausedMessage" class="form-label">Mensaje al pausar la agenda online</label>
+              <input type="text" id="cfgPausedMessage" class="form-control" placeholder="Ej. Completamos los cupos de esta semana. Escribinos por WhatsApp.">
+            </div>
+
+            <div class="form-group" style="margin-bottom: 18px;">
+              <span class="form-label" style="display:block;margin-bottom:8px;">Días habilitados para recibir llamadas</span>
+              <div class="admin-weekdays-row" id="cfgWeekdaysRow">
+                <button type="button" class="admin-day-toggle" data-dow="1">Lun</button>
+                <button type="button" class="admin-day-toggle" data-dow="2">Mar</button>
+                <button type="button" class="admin-day-toggle" data-dow="3">Mié</button>
+                <button type="button" class="admin-day-toggle" data-dow="4">Jue</button>
+                <button type="button" class="admin-day-toggle" data-dow="5">Vie</button>
+                <button type="button" class="admin-day-toggle" data-dow="6">Sáb</button>
+                <button type="button" class="admin-day-toggle" data-dow="0">Dom</button>
+              </div>
+            </div>
+
+            <div class="admin-config-grid">
+              <div class="form-group">
+                <label for="cfgStartHour" class="form-label">Hora de inicio</label>
+                <select id="cfgStartHour" class="form-control">
+                  <option value="7">07:00 hs</option>
+                  <option value="8">08:00 hs</option>
+                  <option value="9">09:00 hs</option>
+                  <option value="10">10:00 hs</option>
+                  <option value="11">11:00 hs</option>
+                  <option value="12">12:00 hs</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="cfgEndHour" class="form-label">Hora de cierre</label>
+                <select id="cfgEndHour" class="form-control">
+                  <option value="14">14:00 hs</option>
+                  <option value="15">15:00 hs</option>
+                  <option value="16">16:00 hs</option>
+                  <option value="17">17:00 hs</option>
+                  <option value="18">18:00 hs</option>
+                  <option value="19">19:00 hs</option>
+                  <option value="20">20:00 hs</option>
+                  <option value="21">21:00 hs</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="cfgSlotMinutes" class="form-label">Duración de cada bloque</label>
+                <select id="cfgSlotMinutes" class="form-control">
+                  <option value="30">30 minutos (máximo media hora)</option>
+                  <option value="20">20 minutos</option>
+                  <option value="15">15 minutos</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="cfgMinLeadMinutes" class="form-label">Anticipación mínima para reservar</label>
+                <select id="cfgMinLeadMinutes" class="form-control">
+                  <option value="0">Sin mínimo</option>
+                  <option value="30">30 minutos antes</option>
+                  <option value="60">1 hora antes</option>
+                  <option value="120">2 horas antes</option>
+                  <option value="240">4 horas antes</option>
+                  <option value="1440">24 horas antes</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="cfgHorizonDays" class="form-label">Días visibles hacia adelante</label>
+                <select id="cfgHorizonDays" class="form-control">
+                  <option value="7">Próximos 7 días</option>
+                  <option value="15">Próximos 15 días</option>
+                  <option value="30">Próximos 30 días</option>
+                  <option value="45">Próximos 45 días</option>
+                  <option value="60">Próximos 60 días</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="cfgAdvisors" class="form-label">Asesores disponibles (separados por coma)</label>
+                <input type="text" id="cfgAdvisors" class="form-control" placeholder="Emiliano, Diego">
+              </div>
+            </div>
+
+            <!-- Corte / pausa al mediodía opcional -->
+            <div class="admin-break-box">
+              <label class="admin-check-label">
+                <input type="checkbox" id="cfgBreakEnabled">
+                <span>Activar corte / pausa al mediodía (no ofrece turnos en esa franja)</span>
+              </label>
+              <div class="admin-break-hours" id="cfgBreakHoursWrap" style="display: none;">
+                <div class="form-group">
+                  <label for="cfgBreakStart" class="form-label">Pausa desde</label>
+                  <select id="cfgBreakStart" class="form-control">
+                    <option value="12">12:00 hs</option>
+                    <option value="13">13:00 hs</option>
+                    <option value="14">14:00 hs</option>
+                    <option value="15">15:00 hs</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="cfgBreakEnd" class="form-label">Hasta</label>
+                  <select id="cfgBreakEnd" class="form-control">
+                    <option value="13">13:00 hs</option>
+                    <option value="14">14:00 hs</option>
+                    <option value="15">15:00 hs</option>
+                    <option value="16">16:00 hs</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="admin-config-footer">
+              <span class="admin-cfg-hint">Los cambios se aplican al instante en el turnero de la web.</span>
+              <button type="button" class="btn btn-primary" id="btnSaveConfig">Guardar cambios de agenda</button>
+            </div>
           </div>
 
-          <div class="admin-config-footer">
-            <span id="cfgLiveStatus" class="admin-cfg-status"></span>
-            <button type="button" class="btn btn-primary" id="btnSaveConfig">Guardar configuración</button>
+          <!-- 2. FERIADOS Y FECHAS BLOQUEADAS -->
+          <div class="admin-board-card admin-config-card">
+            <div class="admin-board-head">
+              <h2>2. Feriados y fechas bloqueadas</h2>
+            </div>
+            <p class="admin-section-desc">Agregá días en los que no atienden (feriados, vacaciones o jornadas cerradas) para quitarlos automáticamente del turnero.</p>
+
+            <div class="admin-blocked-add-row">
+              <input type="date" id="cfgBlockDateInput" class="form-control" aria-label="Fecha a bloquear">
+              <input type="text" id="cfgBlockDateReason" class="form-control" placeholder="Motivo (ej. Feriado, Viaje, Cerrado)">
+              <button type="button" class="btn btn-primary btn-sm" id="btnAddBlockedDate">+ Bloquear fecha</button>
+            </div>
+
+            <div class="admin-blocked-list" id="cfgBlockedDatesList"></div>
           </div>
+
+          <!-- 3. TIPOS DE LLAMADA (MOTIVOS DEL PASO 1) -->
+          <div class="admin-board-card admin-config-card">
+            <div class="admin-board-head">
+              <h2>3. Motivos de llamada (Paso 1 del turnero)</h2>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnAddCallType">+ Agregar motivo</button>
+            </div>
+            <p class="admin-section-desc">Personalizá los títulos, descripciones, etiquetas y duración (máximo 30 min) que ven tus clientes al agendar.</p>
+
+            <div class="admin-calltypes-list" id="cfgCallTypesList"></div>
+
+            <div class="admin-config-footer">
+              <button type="button" class="btn btn-secondary btn-sm" id="btnResetCallTypes">Restaurar predeterminados</button>
+              <button type="button" class="btn btn-primary" id="btnSaveCallTypes">Guardar motivos</button>
+            </div>
+          </div>
+
+          <!-- 4. SEGURIDAD Y CAMBIO DE CLAVE SECRETA -->
+          <div class="admin-board-card admin-config-card admin-security-card">
+            <div class="admin-board-head">
+              <h2>4. Seguridad · Clave secreta de acceso</h2>
+              <span class="admin-sec-badge">🔒 Encriptada SHA-256</span>
+            </div>
+            <p class="admin-section-desc">La clave se guarda encriptada y nunca aparece visible en el sitio web. Podés cambiarla en cualquier momento desde acá.</p>
+
+            <form id="adminChangePinForm" novalidate>
+              <div class="admin-config-grid">
+                <div class="form-group">
+                  <label for="cfgCurrentPin" class="form-label">Clave actual *</label>
+                  <div class="admin-pass-field">
+                    <input type="password" id="cfgCurrentPin" class="form-control" placeholder="Ingresá la clave actual" autocomplete="current-password" required>
+                    <button type="button" class="admin-pass-toggle" data-toggle-pass="cfgCurrentPin" aria-label="Mostrar u ocultar">👁</button>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="cfgNewPin" class="form-label">Nueva clave secreta (mín. 8 caracteres) *</label>
+                  <div class="admin-pass-field">
+                    <input type="password" id="cfgNewPin" class="form-control" placeholder="Usá letras, números y símbolos" autocomplete="new-password" required>
+                    <button type="button" class="admin-pass-toggle" data-toggle-pass="cfgNewPin" aria-label="Mostrar u ocultar">👁</button>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="cfgConfirmPin" class="form-label">Repetir nueva clave *</label>
+                  <div class="admin-pass-field">
+                    <input type="password" id="cfgConfirmPin" class="form-control" placeholder="Repetí la nueva clave" autocomplete="new-password" required>
+                    <button type="button" class="admin-pass-toggle" data-toggle-pass="cfgConfirmPin" aria-label="Mostrar u ocultar">👁</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="cfgPinStatus" class="form-status" role="alert"></div>
+
+              <div class="admin-config-footer">
+                <span class="admin-cfg-hint">Después de cambiarla, guardala en un lugar seguro.</span>
+                <button type="submit" class="btn btn-primary" id="btnChangePinSubmit">Actualizar clave secreta</button>
+              </div>
+            </form>
+          </div>
+
         </div>
       </section>
 
@@ -298,6 +454,48 @@
         <div class="agenda-modal-actions" style="margin-top: 14px;">
           <button type="button" class="btn btn-secondary" id="btnCancelManualModal">Cancelar</button>
           <button type="submit" class="btn btn-primary">Guardar llamada</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: REPROGRAMAR LLAMADA -->
+  <div class="agenda-modal-overlay" id="rescheduleModal" aria-hidden="true" role="dialog" aria-modal="true">
+    <div class="agenda-modal-dialog" style="max-width: 480px;">
+      <button type="button" class="agenda-modal-close" id="btnCloseRescheduleModal" aria-label="Cerrar">
+        <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+      </button>
+
+      <div class="agenda-modal-header">
+        <span class="journey-kicker">Modificar turno existente</span>
+        <h3>↻ Reprogramar llamada</h3>
+        <p id="rescheduleClientLabel" style="margin: 6px 0 0; color: var(--text-secondary); font-size: 0.9rem;"></p>
+      </div>
+
+      <form id="rescheduleForm" novalidate>
+        <input type="hidden" id="resBookingId">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="resDate" class="form-label">Nueva fecha *</label>
+            <input type="date" id="resDate" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label for="resTime" class="form-label">Nuevo horario *</label>
+            <select id="resTime" class="form-control" required></select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="resAdvisor" class="form-label">Asesor asignado</label>
+          <select id="resAdvisor" class="form-control"></select>
+        </div>
+        <div class="form-group">
+          <label for="resNotes" class="form-label">Nota interna</label>
+          <input type="text" id="resNotes" class="form-control" placeholder="Detalle o comentario interno">
+        </div>
+        <div id="rescheduleFormError" class="form-status" role="alert"></div>
+        <div class="agenda-modal-actions" style="margin-top: 14px;">
+          <button type="button" class="btn btn-secondary" id="btnCancelRescheduleModal">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar cambio</button>
         </div>
       </form>
     </div>

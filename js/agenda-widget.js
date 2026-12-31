@@ -75,29 +75,36 @@ class HbpBookingWidget {
   }
 
   getSelectedService() {
-    return window.HBP_CALL_TYPES.find(s => s.id === this.selectedServiceId) || window.HBP_CALL_TYPES[0];
+    const active = this.store.getActiveCallTypes();
+    return active.find(s => s.id === this.selectedServiceId) || active[0];
   }
 
   getFreeSlotsForDate(dateStr) {
-    const slots = this.store.getTimeSlots();
-    return slots.filter(t => !this.store.isSlotBooked(dateStr, t) && !this.store.isSlotPast(dateStr, t));
+    const cfg = this.store.getConfig();
+    if (this.store.isDateBlocked(dateStr, cfg)) return [];
+    const slots = this.store.getTimeSlots(cfg);
+    return slots.filter(
+      t => !this.store.isSlotBooked(dateStr, t)
+        && !this.store.isSlotBlocked(dateStr, t, cfg)
+        && !this.store.isSlotPast(dateStr, t)
+    );
   }
 
-  getAvailableDays(horizonDays = 35) {
+  getAvailableDays(horizonDays = null) {
     const cfg = this.store.getConfig();
-    const allowSat = Boolean(cfg.allowSaturday);
+    const limitDays = horizonDays || Number(cfg.horizonDays) || 30;
     const result = [];
     const now = new Date();
     const base = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
-    for (let i = 0; i < horizonDays; i++) {
+    for (let i = 0; i < limitDays; i++) {
       const dt = new Date(base);
       dt.setDate(base.getDate() + i);
       const dow = dt.getDay();
-      if (dow === 0) continue; // Domingo cerrado
-      if (dow === 6 && !allowSat) continue; // Sábado cerrado por defecto
+      if (!this.store.isWorkingDay(dow, cfg)) continue;
 
       const dateStr = this.store.formatDateIso(dt);
+      if (this.store.isDateBlocked(dateStr, cfg)) continue;
       const freeSlots = this.getFreeSlotsForDate(dateStr);
       if (freeSlots.length === 0) continue;
 
@@ -249,6 +256,13 @@ class HbpBookingWidget {
       this.els.docked.style.display = 'none';
       return;
     }
+
+    const cfg = this.store.getConfig();
+    if (cfg.bookingEnabled === false) {
+      this.els.docked.style.display = 'none';
+      return;
+    }
+
     this.els.docked.style.display = 'flex';
 
     const srv = this.getSelectedService();
@@ -256,8 +270,8 @@ class HbpBookingWidget {
     if (this.selectedDateStr && this.selectedTimeSlot) {
       this.els.line2.textContent = `${this.formatDateCompactEs(this.selectedDateStr, this.selectedTimeSlot)} · ${this.selectedAdvisor}`;
     } else {
-      const cfg = this.store.getConfig();
-      this.els.line2.textContent = `Lunes a viernes de ${cfg.startHour} a ${cfg.endHour} hs · Paso ${this.step} de 4`;
+      const daysLbl = this.store.formatWorkingDaysSummary(cfg);
+      this.els.line2.textContent = `${daysLbl} de ${cfg.startHour} a ${cfg.endHour} hs · Paso ${this.step} de 4`;
     }
 
     this.els.btnBack.style.display = this.step > 1 ? 'inline-flex' : 'none';
@@ -279,6 +293,22 @@ class HbpBookingWidget {
 
   render() {
     this.updateChrome();
+    const cfg = this.store.getConfig();
+    if (cfg.bookingEnabled === false && this.step !== 4) {
+      const waUrl = `https://wa.me/${window.HBP_AGENDA_BRAND.whatsappRaw}?text=${encodeURIComponent('¡Hola Head Brand Partner! Quiero coordinar una llamada con el equipo.')}`;
+      this.els.body.innerHTML = `
+        <div class="hbp-empty-slots">
+          <h4 style="margin:0 0 8px;color:#fff;">Agenda online pausada temporalmente</h4>
+          <p style="margin:0 0 18px;">${this.store.escapeHtml(cfg.pausedMessage || 'Escribinos directo por WhatsApp para coordinar tu llamada.')}</p>
+          <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp btn-lg">
+            <svg viewBox="0 0 24 24"><path d="M20.52 3.48A11.9 11.9 0 0 0 12.06 0C5.45 0 .09 5.36.09 11.97c0 2.11.55 4.17 1.6 5.99L0 24l6.23-1.63a11.9 11.9 0 0 0 5.83 1.51h.01c6.61 0 11.97-5.36 11.97-11.97 0-3.2-.12-6.22-3.52-8.43zM12.06 21.88h-.01c-1.8 0-3.56-.48-5.1-1.39l-.37-.22-3.79.99 1.01-3.69-.24-.38a9.92 9.92 0 0 1-1.52-5.22c0-5.49 4.47-9.96 9.98-9.96 2.66 0 5.16 1.04 7.04 2.92a9.9 9.9 0 0 1 2.92 7.04c0 5.5-4.47 9.91-9.92 9.91z"/></svg>
+            <span>Coordinar por WhatsApp</span>
+          </a>
+        </div>
+      `;
+      return;
+    }
+
     if (this.step === 1) this.renderStep1();
     else if (this.step === 2) this.renderStep2();
     else if (this.step === 3) this.renderStep3();
@@ -287,7 +317,11 @@ class HbpBookingWidget {
 
   /* -------------------- PASO 1: MOTIVO DE LA LLAMADA (MÁX 30 MIN) -------------------- */
   renderStep1() {
-    const cardsHtml = window.HBP_CALL_TYPES.map(srv => {
+    const activeTypes = this.store.getActiveCallTypes();
+    if (!activeTypes.some(s => s.id === this.selectedServiceId) && activeTypes[0]) {
+      this.selectedServiceId = activeTypes[0].id;
+    }
+    const cardsHtml = activeTypes.map(srv => {
       const isSel = srv.id === this.selectedServiceId;
       return `
         <button type="button" class="hbp-service-row ${isSel ? 'selected' : ''}" data-pick-srv="${srv.id}">
